@@ -1,0 +1,60 @@
+# Proof-first checks. Source: champ-skills engineering/proof-first.
+#
+# Runs as pull_request_target, so the workflow and the checker always come
+# from the base branch. A pull request cannot switch off or edit the checks
+# that judge it; changes to the checks are themselves flagged for a person.
+# Code from the pull request is only read as data, never run.
+name: proof-first
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review]
+
+permissions:
+  contents: read
+  # Only used to take the one-way-door-ok or no-proof-needed label off again
+  # when new code is pushed after a person added it.
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: proof-first-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The merge commit of the PR: HEAD^1 is the base branch, HEAD is base
+      # plus this PR, so the checks read exactly the lines this PR adds.
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.pull_request.number }}/merge
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Take the checker from the base branch, not from the PR
+        run: |
+          mkdir -p "$RUNNER_TEMP/proof"
+          git show HEAD^1:.proof/proof.py > "$RUNNER_TEMP/proof/proof.py"
+          git show HEAD^1:.proof/config.json > "$RUNNER_TEMP/proof/config.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/proof/config.json"
+
+      - name: The checks still catch their planted bugs
+        run: python3 -I "$RUNNER_TEMP/proof/proof.py" selftest
+
+      - name: Champ's rules on every line this PR adds
+        if: ${{ !cancelled() }}
+        run: python3 -I "$RUNNER_TEMP/proof/proof.py" rules --config "$RUNNER_TEMP/proof/config.json"
+
+      - name: Send, delete, pay or publish code needs a person's sign off
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I "$RUNNER_TEMP/proof/proof.py" doors --config "$RUNNER_TEMP/proof/config.json"
+
+      - name: Proof of done in the PR description
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I "$RUNNER_TEMP/proof/proof.py" body --config "$RUNNER_TEMP/proof/config.json"
