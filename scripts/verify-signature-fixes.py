@@ -21,7 +21,7 @@ def run():
   context=browser.new_context(viewport={'width':1440,'height':1000},accept_downloads=True)
   page=context.new_page(); page.on('pageerror',lambda e: errors.append(str(e)))
   page.on('console',lambda m: errors.append(m.text) if m.type=='error' else None)
-  page.goto(URL+'/'); page.locator('#open-signatures-btn').click()
+  page.goto(URL+'/',wait_until='networkidle'); page.locator('#open-signatures-btn').click()
   expect(page.locator('#signature-library-modal')).to_be_visible()
   page.screenshot(path=str(OUT/'fix-home-signatures.png'))
   page.locator('#tab-create-signature').click(); page.locator('#sig-name-input').fill('Review Signature')
@@ -29,12 +29,12 @@ def run():
   expect(page.locator('.signature-card')).to_have_count(1)
   expect(page.locator('#signature-library-modal')).to_be_visible()
   quality=page.locator('.signature-card img').evaluate('''async img=>{await img.decode(); const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;const ctx=c.getContext('2d');ctx.drawImage(img,0,0);const d=ctx.getImageData(0,0,c.width,c.height).data;let ink=0,transparent=0;for(let i=3;i<d.length;i+=4){if(d[i])ink++;else transparent++;}return {width:c.width,height:c.height,ink,transparent,corner:d[3]}}''')
-  assert quality['width']==1800 and quality['height']==600 and quality['ink']>0 and quality['corner']==0
-  results.append({'check':'home, save, transparent 3x PNG','quality':quality})
+  assert quality['width']<1800 and quality['height']<600 and quality['ink']>0 and quality['corner']==0 and quality['ink']/(quality['width']*quality['height'])>0.08, quality  # trimmed to the ink, not the 1800x600 canvas
+  results.append({'check':'home, save, trimmed transparent PNG','quality':quality})
   page.keyboard.press('Escape'); expect(page.locator('#signature-library-modal')).not_to_be_visible()
-  page.reload(); page.locator('#open-signatures-btn').click(); expect(page.locator('.signature-card')).to_have_count(1)
+  page.reload(wait_until='networkidle'); page.locator('#open-signatures-btn').click(); expect(page.locator('.signature-card')).to_have_count(1)
   page.screenshot(path=str(OUT/'fix-saved-signatures.png'))
-  page.goto(URL+'/sign-pdf.html'); page.locator('#file-input').set_input_files(str(OUT/'fixture.pdf'))
+  page.goto(URL+'/sign-pdf.html',wait_until='networkidle'); page.locator('#file-input').set_input_files(str(OUT/'fixture.pdf'))
   expect(page.locator('.signature-drag-item')).to_have_count(1)
   page.locator('.signature-drag-item').click(); expect(page.locator('.annotation-box img')).to_have_count(1)
   page.locator('[data-type="text"].tool-btn').click()
@@ -45,6 +45,10 @@ def run():
   box=page.locator('.annotation-box').last.bounding_box()
   page.mouse.move(box['x']+2,box['y']+2);page.mouse.down();page.mouse.move(box['x']+2,box['y']+82,steps=10);page.mouse.up()
   text.focus();expect(size).to_have_value('24')
+  page.locator('#text-bold').check();page.locator('#text-italic').check();page.locator('#text-align').select_option('center')
+  expect(text).to_have_css('font-weight','700');expect(text).to_have_css('font-style','italic');expect(text).to_have_css('text-align','center')
+  sig=page.locator('.annotation-box img').first.evaluate('(img)=>{const b=img.parentElement.getBoundingClientRect();return {boxRatio:b.width/b.height,imgRatio:img.naturalWidth/img.naturalHeight}}')
+  assert abs(sig['boxRatio']-sig['imgRatio'])/sig['imgRatio']<0.08, sig  # box hugs the signature
   assert text.evaluate('(el)=>el.clientHeight >= parseFloat(getComputedStyle(el).lineHeight) + 8'), '24pt text is vertically clipped'
   page.screenshot(path=str(OUT/'fix-text-size.png'),full_page=True)
   page.locator('#zoom-in').click();expect(page.locator('#zoom-level')).to_have_text('125%')
@@ -63,12 +67,12 @@ def run():
   download.value.save_as(str(OUT/'signed-fixture.pdf'))
   pdf=pymupdf.open(OUT/'signed-fixture.pdf')
   spans=[s for b in pdf[0].get_text('dict')['blocks'] if 'lines' in b for line in b['lines'] for s in line['spans']]
-  assert any(s['text']=='Approved' and s['size']==24 for s in spans),spans
+  assert any(s['text']=='Approved' and s['size']==24 and 'Bold' in s['font'] and (s['flags']&2) for s in spans),spans
   assert pdf[0].get_images(), 'Signature image missing from PDF'
   pdf[0].get_pixmap().save(OUT/'signed-pdf-render.png');pdf.close()
   results.append({'check':'reuse after reload, placement, 24pt, zoom, pages, size bounds, PDF download','passed':True})
   for width,height in [(375,812),(768,1024),(1440,1000)]:
-   page.set_viewport_size({'width':width,'height':height});page.goto(URL+'/');
+   page.set_viewport_size({'width':width,'height':height});page.goto(URL+'/',wait_until='networkidle');
    if width<768:
     # The existing mobile navigation exposes the same library action.
     page.locator('#mobile-menu-button').click()
@@ -85,7 +89,7 @@ def run():
      preview=page.locator('#sig-preview-canvas');preview.scroll_into_view_if_needed()
      reachable=preview.evaluate('(el)=>{const r=el.getBoundingClientRect();const footer=document.getElementById("signature-library-use").getBoundingClientRect();return r.bottom<=footer.top && r.top>=0}')
      assert reachable,'Preview cannot be scrolled clear of footer'
-   page.goto(URL+'/sign-pdf.html');page.locator('#file-input').set_input_files(str(OUT/'fixture.pdf'))
+   page.goto(URL+'/sign-pdf.html',wait_until='networkidle');page.locator('#file-input').set_input_files(str(OUT/'fixture.pdf'))
    page.locator('[data-type="text"].tool-btn').click();page.locator('.annotation-box textarea').fill('Approved')
    size=page.locator('#text-font-size');size.fill('18');size.press('Tab')
    page.wait_for_timeout(400)
@@ -102,10 +106,10 @@ def run():
   page.locator('#signature-library-use').click()
   expect(page.locator('.annotation-box img')).to_have_count(1)
   expect(page.locator('.signature-drag-item')).to_have_count(2)
-  page.goto(URL+'/create-signature.html');page.locator('#signature-name').fill('Third Signature')
+  page.goto(URL+'/create-signature.html',wait_until='networkidle');page.locator('#signature-name').fill('Third Signature')
   page.once('dialog',lambda dialog: dialog.accept());page.locator('#save-to-library-btn').click()
   page.wait_for_function("JSON.parse(localStorage.getItem('champdf_signatures') || '[]').length === 3")
-  page.goto(URL+'/sign-pdf.html');page.locator('#file-input').set_input_files(str(OUT/'fixture.pdf'))
+  page.goto(URL+'/sign-pdf.html',wait_until='networkidle');page.locator('#file-input').set_input_files(str(OUT/'fixture.pdf'))
   expect(page.locator('.signature-drag-item')).to_have_count(3)
   results.append({'check':'create inside sign flow, keyboard selection, toolbar refresh, standalone creation and next-flow reuse','passed':True})
   assert not errors,errors
