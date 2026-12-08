@@ -17,5 +17,24 @@ case "$BACKEND_URL" in
     *) BACKEND_URL="http://${BACKEND_URL}" ;;
 esac
 
-export BACKEND_URL
-echo "[backend-url-normalize] BACKEND_URL=${BACKEND_URL}"
+# A trailing slash is a URI part: proxy_pass then replaces the request path
+# with it, so every /api/... call would hit the backend root.
+while [ "${BACKEND_URL%/}" != "${BACKEND_URL}" ]; do
+    BACKEND_URL="${BACKEND_URL%/}"
+done
+
+# Resolver for the runtime lookup in nginx.railway.conf.template. Keep
+# Railway's private DNS when the container has it, otherwise use the
+# container's own nameserver (127.0.0.11 on Docker networks).
+if grep -q '^nameserver[[:space:]]*fd12::10' /etc/resolv.conf 2>/dev/null; then
+    NGINX_RESOLVER='[fd12::10]'
+else
+    NGINX_RESOLVER=$(awk '/^nameserver/ { print $2; exit }' /etc/resolv.conf 2>/dev/null)
+    case "$NGINX_RESOLVER" in
+        "") NGINX_RESOLVER=127.0.0.11 ;;
+        *:*) NGINX_RESOLVER="[${NGINX_RESOLVER}]" ;;
+    esac
+fi
+
+export BACKEND_URL NGINX_RESOLVER
+echo "[backend-url-normalize] BACKEND_URL=${BACKEND_URL} NGINX_RESOLVER=${NGINX_RESOLVER}"
