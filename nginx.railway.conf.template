@@ -40,9 +40,10 @@ http {
         location ^~ /api/ {
             # Re-resolve the backend at request time. A literal proxy_pass host is
             # resolved once at boot, so a backend redeploy left nginx on a dead
-            # private IP and every /api call hung (12 Nov 2026). fd12::10 is
-            # Railway's private-network DNS (from /etc/resolv.conf in the service).
-            resolver [fd12::10] valid=10s;
+            # private IP and every /api call hung (12 Nov 2026). NGINX_RESOLVER is
+            # Railway's private-network DNS [fd12::10] when present, else the
+            # container's nameserver (set by nginx-backend-url-normalize.envsh).
+            resolver ${NGINX_RESOLVER} valid=10s;
             set $champdf_backend ${BACKEND_URL};
             proxy_pass $champdf_backend;
             proxy_http_version 1.1;
