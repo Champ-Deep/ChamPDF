@@ -138,7 +138,9 @@ export async function convertToPdfA(
     );
   } catch (e) {
     console.error('[Ghostscript] Failed to setup PDF/A assets:', e);
-    throw new Error('Conversion failed: could not create PDF/A definition');
+    throw new Error('Conversion failed: could not create PDF/A definition', {
+      cause: e,
+    });
   }
 
   const args = [
@@ -178,7 +180,7 @@ export async function convertToPdfA(
     exitCode = gs.callMain(args);
   } catch (e) {
     console.error('[Ghostscript] Exception:', e);
-    throw new Error(`Ghostscript threw an exception: ${e}`);
+    throw new Error(`Ghostscript threw an exception: ${e}`, { cause: e });
   }
 
   console.log('[Ghostscript] Exit code:', exitCode);
@@ -215,7 +217,7 @@ export async function convertToPdfA(
     output = gs.FS.readFile(outputPath);
   } catch (e) {
     console.error('[Ghostscript] Failed to read output:', e);
-    throw new Error('Ghostscript did not produce output file');
+    throw new Error('Ghostscript did not produce output file', { cause: e });
   }
 
   // Cleanup
@@ -431,7 +433,7 @@ export async function convertFontsToOutlines(
     try {
       gs.FS.unlink(inputPath);
     } catch {}
-    throw new Error(`Ghostscript threw an exception: ${e}`);
+    throw new Error(`Ghostscript threw an exception: ${e}`, { cause: e });
   }
 
   if (exitCode !== 0) {
@@ -448,7 +450,7 @@ export async function convertFontsToOutlines(
   try {
     output = gs.FS.readFile(outputPath);
   } catch (e) {
-    throw new Error('Ghostscript did not produce output file');
+    throw new Error('Ghostscript did not produce output file', { cause: e });
   }
 
   try {

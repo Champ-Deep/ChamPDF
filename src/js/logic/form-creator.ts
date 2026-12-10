@@ -1423,9 +1423,7 @@ function showProperties(field: FormField): void {
 
     propAlignment.addEventListener('change', (e) => {
       field.alignment = (e.target as HTMLSelectElement).value as
-        | 'left'
-        | 'center'
-        | 'right';
+        'left' | 'center' | 'right';
       const fieldWrapper = document.getElementById(field.id);
       if (fieldWrapper) {
         const textEl = fieldWrapper.querySelector('.field-text') as HTMLElement;
@@ -2175,7 +2173,7 @@ downloadBtn.addEventListener('click', async () => {
               });
             } else if (field.action === 'showHide' && field.targetFieldName) {
               const target = field.targetFieldName;
-              let script = '';
+              let script: string;
 
               if (field.visibilityAction === 'show') {
                 script = `var f = this.getField("${target}"); if(f) f.display = display.visible;`;
