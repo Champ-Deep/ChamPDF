@@ -68,7 +68,7 @@ def client(tmp_path_factory):
     os.environ["CHAMPDF_SIGN_DATA_DIR"] = str(d / "signdata")
     os.environ["CHAMPDF_ADMIN_TOKEN"] = ADMIN["X-Admin-Token"]
     os.environ["SIGN_ADMIN_NAME"] = "IT Admin"
-    os.environ["SIGN_ADMIN_EMAIL"] = "it@championsmail.com"
+    os.environ["SIGN_ADMIN_EMAIL"] = "it@example.org"
     os.environ["CHAMPDF_ORG_SIGN_P12_B64"] = base64.b64encode(
         make_p12("Champions Group Document Signing", "Champion InfoMetrics Private Limited", "orgpw")
     ).decode()
@@ -142,7 +142,7 @@ def test_members_cannot_sign():
     from sign import org_sign
     from sign.auth import Sender
 
-    member = Sender(user_id="u1", email="m@championsmail.com", name="Member", org_id=None, role="member")
+    member = Sender(user_id="u1", email="m@example.org", name="Member", org_id=None, role="member")
     assert org_sign.status_for(member)["can_sign"] is False
     with pytest.raises(org_sign.OrgSignError) as e:
         asyncio.run(org_sign.sign_as_org(blank_pdf(), "x.pdf", [{"page": 1, "x": 1, "y": 1, "width": 100, "height": 40}],
