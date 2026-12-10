@@ -1,5 +1,5 @@
 import { showAlert } from '../ui.js';
-import { downloadFile, formatBytes, readFileAsArrayBuffer } from '../utils/helpers.js';
+import { downloadFile, formatBytes, readFileAsArrayBuffer, assertPdfLibUnlocked, lockedOr } from '../utils/helpers.js';
 import { PDFDocument } from 'pdf-lib';
 import { icons, createIcons } from 'lucide';
 import JSZip from 'jszip';
@@ -106,6 +106,7 @@ async function flattenPdf() {
             const file = pageState.files[0];
             const arrayBuffer = await readFileAsArrayBuffer(file);
             const pdfDoc = await PDFDocument.load(arrayBuffer as ArrayBuffer, { ignoreEncryption: true });
+            assertPdfLibUnlocked(pdfDoc);
 
             try {
                 flattenFormsInDoc(pdfDoc);
@@ -137,6 +138,7 @@ async function flattenPdf() {
                 try {
                     const arrayBuffer = await readFileAsArrayBuffer(file);
                     const pdfDoc = await PDFDocument.load(arrayBuffer as ArrayBuffer, { ignoreEncryption: true });
+                    assertPdfLibUnlocked(pdfDoc);
 
                     try {
                         flattenFormsInDoc(pdfDoc);

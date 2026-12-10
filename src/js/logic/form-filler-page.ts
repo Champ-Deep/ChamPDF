@@ -102,6 +102,16 @@ async function handleFileUpload(file: File) {
         showAlert('Error', 'This file is empty. Please choose a PDF that has content.');
         return;
     }
+    // The viewer would show its own error, and its Download button would hand
+    // the broken file back. A locked PDF is fine: the viewer asks for the password.
+    try {
+        await getPDFDocument({ data: await file.arrayBuffer() }).promise;
+    } catch (e: any) {
+        if (e?.name !== 'PasswordException') {
+            showAlert('Error', 'This file is damaged or not a valid PDF.');
+            return;
+        }
+    }
 
     currentFile = file;
     updateFileDisplay();

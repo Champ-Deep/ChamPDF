@@ -29,11 +29,29 @@ export function getCachedGsModule(): GhostscriptModule | null {
   return cachedGsModule;
 }
 
+/** Ghostscript turns an empty, non-PDF or locked input into a blank PDF. */
+async function assertReadablePdf(pdfData: Uint8Array): Promise<void> {
+  const head = new TextDecoder().decode(pdfData.subarray(0, 1024));
+  if (!head.includes('%PDF')) {
+    throw new Error('This file is empty or not a valid PDF.');
+  }
+  const doc = await PDFDocument.load(pdfData, {
+    ignoreEncryption: true,
+    updateMetadata: false,
+  });
+  if (doc.isEncrypted) {
+    throw new Error(
+      'This PDF is password-protected. Unlock it first with the Decrypt PDF tool, then try again.'
+    );
+  }
+}
+
 export async function convertToPdfA(
   pdfData: Uint8Array,
   level: PdfALevel = 'PDF/A-2b',
   onProgress?: (msg: string) => void
 ): Promise<Uint8Array> {
+  await assertReadablePdf(pdfData);
   onProgress?.('Loading Ghostscript...');
 
   let gs: GhostscriptModule;
@@ -373,6 +391,7 @@ export async function convertFontsToOutlines(
   pdfData: Uint8Array,
   onProgress?: (msg: string) => void
 ): Promise<Uint8Array> {
+  await assertReadablePdf(pdfData);
   onProgress?.('Loading Ghostscript...');
 
   let gs: GhostscriptModule;

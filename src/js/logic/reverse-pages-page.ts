@@ -1,5 +1,5 @@
 import { showLoader, hideLoader, showAlert } from '../ui.js';
-import { downloadFile, formatBytes } from '../utils/helpers.js';
+import { downloadFile, formatBytes, assertPdfLibUnlocked, lockedOr } from '../utils/helpers.js';
 import { createIcons, icons } from 'lucide';
 import { PDFDocument as PDFLibDocument } from 'pdf-lib';
 import JSZip from 'jszip';
@@ -91,6 +91,7 @@ async function reversePages() {
                 ignoreEncryption: true,
                 throwOnInvalidObject: false
             });
+            assertPdfLibUnlocked(pdfDoc);
 
             const newPdf = await PDFLibDocument.create();
             const pageCount = pdfDoc.getPageCount();
@@ -116,6 +117,7 @@ async function reversePages() {
                 ignoreEncryption: true,
                 throwOnInvalidObject: false
             });
+            assertPdfLibUnlocked(pdfDoc);
 
             const newPdf = await PDFLibDocument.create();
             const pageCount = pdfDoc.getPageCount();
@@ -145,7 +147,7 @@ async function reversePages() {
         });
     } catch (e) {
         console.error(e);
-        showAlert('Error', 'Could not reverse the PDF pages. Please check that your files are valid PDFs.');
+        showAlert('Error', lockedOr(e, 'Could not reverse the PDF pages. Please check that your files are valid PDFs.'));
     } finally {
         hideLoader();
     }
