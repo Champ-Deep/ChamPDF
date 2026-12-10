@@ -100,6 +100,7 @@ export default {
     const url = new URL(request.url);
     if (url.hostname === APEX_HOST) {
       url.hostname = CANONICAL_HOST;
+      url.protocol = 'https:';
       return Response.redirect(url.toString(), 301);
     }
     const wasmType = WASM_TYPES[url.pathname];
