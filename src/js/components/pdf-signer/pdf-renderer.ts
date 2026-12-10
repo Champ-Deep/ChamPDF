@@ -14,6 +14,9 @@ export class PDFRenderer {
   private container: HTMLElement;
   private originalPageWidth = 0;
   private originalPageHeight = 0;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- pdf.js RenderTask
+  private renderTask: any = null;
+  private renderSeq = 0;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -29,35 +32,65 @@ export class PDFRenderer {
     return { totalPages: this.pdfDoc.numPages };
   }
 
-  async renderPage(pageNum: number): Promise<PageDimensions> {
+  /**
+   * Render a page. A newer call cancels an older one still drawing (fast page
+   * flips used to throw "same canvas during multiple render() operations" and
+   * leave a blank page). Returns null when superseded. Draws at the screen's
+   * pixel density so signatures and small print stay sharp on retina screens.
+   */
+  async renderPage(pageNum: number): Promise<PageDimensions | null> {
     if (!this.pdfDoc) {
       throw new Error('PDF not loaded');
     }
+    const seq = ++this.renderSeq;
+    if (this.renderTask) {
+      try {
+        this.renderTask.cancel();
+      } catch {
+        /* already finished */
+      }
+    }
 
     const page = await this.pdfDoc.getPage(pageNum);
+    if (seq !== this.renderSeq) return null;
 
     // Store original (unscaled) dimensions
     const originalViewport = page.getViewport({ scale: 1.0 });
     this.originalPageWidth = originalViewport.width;
     this.originalPageHeight = originalViewport.height;
 
-    // Render at current scale
     const viewport = page.getViewport({ scale: this.scale });
+    const dpr = Math.min(3, Math.max(1, globalThis.devicePixelRatio || 1));
+    this.canvas.width = Math.floor(viewport.width * dpr);
+    this.canvas.height = Math.floor(viewport.height * dpr);
+    this.canvas.style.width = `${viewport.width}px`;
+    this.canvas.style.height = `${viewport.height}px`;
 
-    this.canvas.width = viewport.width;
-    this.canvas.height = viewport.height;
-
-    await page.render({
+    this.renderTask = page.render({
       canvasContext: this.ctx,
-      viewport: viewport,
-    }).promise;
+      viewport,
+      transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+    });
+    try {
+      await this.renderTask.promise;
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'RenderingCancelledException')
+        return null;
+      throw err;
+    } finally {
+      if (seq === this.renderSeq) this.renderTask = null;
+    }
+    if (seq !== this.renderSeq) return null;
 
     this.currentPage = pageNum;
     return { width: viewport.width, height: viewport.height };
   }
 
   getPageDimensions(): PageDimensions {
-    return { width: this.canvas.width, height: this.canvas.height };
+    return {
+      width: parseFloat(this.canvas.style.width) || this.canvas.width,
+      height: parseFloat(this.canvas.style.height) || this.canvas.height,
+    };
   }
 
   getCanvas(): HTMLCanvasElement {

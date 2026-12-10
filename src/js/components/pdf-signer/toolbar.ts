@@ -4,18 +4,25 @@
 
 import { createIcons, icons } from 'lucide';
 import { escapeHtml } from '../../utils/helpers.js';
-import { getAllSignaturesWithImages } from '../../utils/signature-storage.js';
+import {
+  getAllSignaturesWithImages,
+  saveSignature,
+} from '../../utils/signature-storage.js';
+import type { OrgSignStatus } from '../../utils/org-sign.js';
 import { openSignatureLibrary } from '../../utils/signature-library-init.js';
 import { readSigningImage } from './image-background.js';
 import { getTextStyle, TEXT_FONTS } from './text-style.js';
 import type { Annotation, TextStyle } from './types.js';
 
 export type AnnotationType =
-  'signature' | 'date' | 'text' | 'initials' | 'checkbox';
+  'signature' | 'date' | 'text' | 'initials' | 'checkbox' | 'digital';
 
 export interface ToolbarCallbacks {
   onAddAnnotation: (type: AnnotationType, data?: { imageUrl?: string }) => void;
   onDeleteSelected: () => void;
+  onDuplicateSelected?: () => void;
+  /** Returns how many copies were added. */
+  onCopySelectedToPages?: (pages: number[] | 'all') => number;
   onUpdateTextStyle?: (style: Partial<TextStyle>) => void;
   onRemoveImageBackground?: (tolerance: number) => Promise<void>;
   onRestoreImageBackground?: () => void;
@@ -28,6 +35,8 @@ export class SignerToolbar {
   private selectedAnnotation: Annotation | null = null;
   private processing = false;
   private destroyed = false;
+  private orgStatus: OrgSignStatus | null = null;
+  private signedCount = 0;
 
   constructor(container: HTMLElement, callbacks: ToolbarCallbacks) {
     this.container = container;
@@ -45,6 +54,7 @@ export class SignerToolbar {
 
     this.container.innerHTML = `
       <div class="p-4 space-y-4 [&_button]:min-h-11 [&_a]:min-h-11">
+        <div id="signed-notice" class="hidden rounded border border-amber-500/60 bg-amber-900/30 p-3 text-xs text-amber-100 leading-relaxed"></div>
         <h3 class="text-white font-medium text-sm">Add Fields</h3>
 
         <!-- Signatures Section -->
@@ -74,6 +84,16 @@ export class SignerToolbar {
           <input id="signing-image-input" type="file" accept="image/png,image/jpeg" class="hidden">
           <button id="upload-signing-image" class="w-full min-h-11 bg-gray-700 hover:bg-gray-600 text-white text-sm rounded p-2">Choose image</button>
           <a href="${import.meta.env.BASE_URL}remove-watermark.html" target="_blank" rel="noopener" class="block text-sm text-orange-300 underline py-2">Remove an embedded PDF logo</a>
+        </div>
+
+        <!-- Champions Group digital signature (admins; key stays on the server) -->
+        <div id="org-sign-section" class="hidden space-y-2 pt-4 border-t border-gray-700">
+          <p class="text-gray-400 text-xs uppercase tracking-wide">Company digital signature</p>
+          <button id="add-org-signature" class="tool-btn-org w-full flex items-center gap-2 bg-emerald-800 hover:bg-emerald-700 text-white text-sm p-2 rounded transition-colors">
+            <i data-lucide="badge-check" class="w-4 h-4"></i>
+            <span id="org-sign-label">Champions Group signature</span>
+          </button>
+          <p id="org-sign-meta" class="text-xs text-gray-300 leading-relaxed"></p>
         </div>
 
         <!-- Other Tools -->
@@ -143,6 +163,18 @@ export class SignerToolbar {
         </div>
         <p id="signer-tool-status" role="status" aria-live="polite" class="text-sm text-orange-200"></p>
 
+        <div id="selection-tools" class="hidden space-y-2 pt-4 border-t border-gray-700">
+          <h3 class="text-white text-sm font-medium">Selected field</h3>
+          <button id="duplicate-selected-btn" class="w-full bg-gray-700 hover:bg-gray-600 text-white text-sm p-2 rounded">Duplicate (Ctrl or Cmd + D)</button>
+          <label for="copy-pages-input" class="block text-sm text-gray-200">Same spot on pages</label>
+          <div class="flex gap-2">
+            <input id="copy-pages-input" type="text" inputmode="numeric" placeholder="e.g. 19, 23 or 2-5" class="flex-1 min-w-0 bg-gray-700 text-white rounded p-2 min-h-11 text-sm">
+            <button id="copy-pages-btn" class="bg-gray-700 hover:bg-gray-600 text-white text-sm px-3 rounded">Copy</button>
+          </div>
+          <button id="copy-all-pages-btn" class="w-full bg-gray-700 hover:bg-gray-600 text-white text-sm p-2 rounded">Copy to every page</button>
+          <p class="text-xs text-gray-300">Arrow keys nudge the field. Hold Shift for bigger steps, or while resizing to unlock the proportions.</p>
+        </div>
+
         <div class="pt-4 border-t border-gray-700">
           <button id="delete-selected-btn" class="w-full flex items-center gap-2 bg-red-900/30 hover:bg-red-900/50 text-red-400 text-sm p-2 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   disabled title="Select an annotation to delete">
@@ -154,8 +186,8 @@ export class SignerToolbar {
         <!-- Help Text -->
         <div class="pt-4 border-t border-gray-700">
           <p class="text-xs text-gray-300 leading-relaxed">
-            <strong class="text-gray-400">Tip:</strong> Drag signatures onto the PDF or click to add at center.
-            Click to select, then drag to move or resize.
+            <strong class="text-gray-400">Tip:</strong> Drag a signature onto the page or click it to add it.
+            Drag to move, pull any corner to resize, and use the × to remove. Works with touch and pen too.
           </p>
         </div>
       </div>
@@ -164,6 +196,8 @@ export class SignerToolbar {
     createIcons({ icons });
     this.setupEventListeners();
     this.setSelection(this.selectedAnnotation);
+    this.paintOrgSign();
+    this.paintSignedNotice();
   }
 
   private setupEventListeners() {
@@ -181,9 +215,33 @@ export class SignerToolbar {
         const imageUrl = await readSigningImage(file);
         if (imageInput.isConnected)
           this.callbacks.onAddAnnotation('signature', { imageUrl });
+        // Keep it: uploaded signatures used to vanish after the session.
+        let saved = false;
+        try {
+          const blob = await (await fetch(imageUrl)).blob();
+          await saveSignature(
+            {
+              id: crypto.randomUUID(),
+              name:
+                file.name.replace(/\.[^.]+$/, '').slice(0, 60) ||
+                'Uploaded signature',
+              style: 'upload',
+              color: '',
+              createdAt: Date.now(),
+              isDefault: false,
+            },
+            blob
+          );
+          saved = true;
+        } catch (err) {
+          console.warn('Could not save the uploaded signature', err);
+        }
         this.setStatus(
-          'Image added. Select it to remove its light background.'
+          saved
+            ? 'Image added and saved to your signatures. Select it to remove a light background.'
+            : 'Image added. Select it to remove its light background.'
         );
+        if (saved && !this.destroyed) void this.render();
       } catch (error) {
         this.setStatus(
           error instanceof Error ? error.message : 'Unable to load this image.'
@@ -312,6 +370,37 @@ export class SignerToolbar {
         });
       });
 
+    this.container
+      .querySelector('#add-org-signature')
+      ?.addEventListener('click', () =>
+        this.callbacks.onAddAnnotation('digital')
+      );
+    this.container
+      .querySelector('#duplicate-selected-btn')
+      ?.addEventListener('click', () => this.callbacks.onDuplicateSelected?.());
+    const copyTo = (spec: number[] | 'all') => {
+      const n = this.callbacks.onCopySelectedToPages?.(spec) ?? 0;
+      this.setStatus(
+        n
+          ? `Copied to ${n} page${n > 1 ? 's' : ''}.`
+          : 'Nothing to copy: those pages already have it or do not exist.'
+      );
+    };
+    this.container
+      .querySelector('#copy-pages-btn')
+      ?.addEventListener('click', () => {
+        const raw = (
+          this.container.querySelector('#copy-pages-input') as HTMLInputElement
+        ).value;
+        const pages = parsePageList(raw);
+        if (!pages.length)
+          return this.setStatus('Enter page numbers like 19, 23 or 2-5.');
+        copyTo(pages);
+      });
+    this.container
+      .querySelector('#copy-all-pages-btn')
+      ?.addEventListener('click', () => copyTo('all'));
+
     // Delete selected
     this.container
       .querySelector('#delete-selected-btn')
@@ -338,6 +427,9 @@ export class SignerToolbar {
     const changed = this.selectedAnnotation?.id !== annotation?.id;
     this.selectedAnnotation = annotation;
     this.setHasSelection(annotation !== null);
+    this.container
+      .querySelector('#selection-tools')
+      ?.classList.toggle('hidden', !annotation);
     this.container
       .querySelector('#text-properties')
       ?.classList.toggle('hidden', annotation?.type !== 'text');
@@ -387,6 +479,54 @@ export class SignerToolbar {
     }
   }
 
+  /** Show the company signature button when this user may use it. */
+  setOrgSign(status: OrgSignStatus | null) {
+    this.orgStatus = status;
+    this.paintOrgSign();
+  }
+
+  setSignedCount(n: number) {
+    this.signedCount = n;
+    this.paintSignedNotice();
+  }
+
+  private paintOrgSign() {
+    const section = this.container.querySelector('#org-sign-section');
+    if (!section) return;
+    const st = this.orgStatus;
+    section.classList.toggle('hidden', !st || (!st.can_sign && !st.configured));
+    if (!st) return;
+    const btn = this.container.querySelector(
+      '#add-org-signature'
+    ) as HTMLButtonElement;
+    const label = this.container.querySelector('#org-sign-label');
+    const meta = this.container.querySelector('#org-sign-meta');
+    if (label)
+      label.textContent = `Add ${st.display_name || 'Champions Group'} signature`;
+    btn.disabled = !st.can_sign;
+    btn.classList.toggle('opacity-50', !st.can_sign);
+    if (meta) {
+      const c = st.certificate;
+      meta.textContent = !st.can_sign
+        ? st.certificate?.expired
+          ? 'The company certificate has expired. Ask IT to install the renewed one.'
+          : `Only ${st.required_role}s can apply the company signature.`
+        : c
+          ? `Certificate: ${c.subject}${c.organization ? `, ${c.organization}` : ''}. Valid until ${new Date(c.not_after).toLocaleDateString()}.${c.self_signed ? ' Self-signed: Acrobat shows it as untrusted until the reader trusts it.' : ''} Signed on our server when you save; your name is recorded on the signature.`
+          : '';
+    }
+  }
+
+  private paintSignedNotice() {
+    const box = this.container.querySelector('#signed-notice');
+    if (!box) return;
+    box.classList.toggle('hidden', !this.signedCount);
+    if (!this.signedCount) return;
+    box.textContent =
+      `Already digitally signed (${this.signedCount}). Your fields are added without breaking ${this.signedCount > 1 ? 'those signatures' : 'that signature'}. ` +
+      'For contracts, a digital signature is cleaner than a drawn one.';
+  }
+
   private setStatus(message: string) {
     const status = this.container.querySelector('#signer-tool-status');
     if (status) status.textContent = message;
@@ -400,4 +540,22 @@ export class SignerToolbar {
     );
     this.container.innerHTML = '';
   }
+}
+
+/** "19, 23" / "2-5" / "1,3-4" → [19, 23] / [2,3,4,5] / [1,3,4] */
+export function parsePageList(raw: string): number[] {
+  const out = new Set<number>();
+  for (const part of raw.split(/[,\s]+/).filter(Boolean)) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part);
+    if (!m) continue;
+    const a = Number(m[1]);
+    const b = m[2] ? Number(m[2]) : a;
+    for (
+      let i = Math.min(a, b);
+      i <= Math.max(a, b) && i - Math.min(a, b) < 1000;
+      i++
+    )
+      out.add(i);
+  }
+  return [...out].sort((x, y) => x - y);
 }
