@@ -22,6 +22,8 @@ export type ProgressCallback = (progress: LoadProgress) => void;
 let converterInstance: LibreOfficeConverter | null = null;
 
 const INIT_TIMEOUT_MS = 120_000; // 2 minutes for WASM download + init
+// Start-up takes a few seconds once downloaded; a stall is retried once.
+const STARTUP_TIMEOUT_MS = 30_000;
 const CONVERT_TIMEOUT_MS = 180_000; // 3 minutes per file conversion
 
 /**
@@ -123,7 +125,19 @@ export class LibreOfficeConverter {
       return;
     }
 
-    this.initPromise = this._doInitialize(onProgress);
+    this.initPromise = this._doInitialize(onProgress).catch(async (err) => {
+      // shortcut: about 1 in 15 fresh loads stalls inside soffice's own VCL
+      // start-up (after "no OpenSSL CA certificate bundle found", in the
+      // worker), so one retry with a new worker clears it. Root cause is in
+      // the vendored runtime; drop the retry once it is fixed upstream.
+      if (!String(err).includes('LibreOffice initialization timed out')) {
+        throw err;
+      }
+      console.warn('[LibreOffice] Start-up stalled, retrying once');
+      await this.converter?.destroy().catch(() => {});
+      this.converter = null;
+      return this._doInitialize(onProgress);
+    });
 
     try {
       await this.initPromise;
@@ -205,7 +219,7 @@ export class LibreOfficeConverter {
     // Race: initialization vs async error vs hard timeout.
     await withTimeout(
       Promise.race([this.converter.initialize(), asyncErrorPromise]),
-      INIT_TIMEOUT_MS,
+      STARTUP_TIMEOUT_MS,
       'LibreOffice initialization'
     );
 
