@@ -98,6 +98,10 @@ async function handleFileUpload(file: File) {
         showAlert('Error', 'Please upload a valid PDF file.');
         return;
     }
+    if (file.size === 0) {
+        showAlert('Error', 'This file is empty. Please choose a PDF that has content.');
+        return;
+    }
 
     currentFile = file;
     updateFileDisplay();

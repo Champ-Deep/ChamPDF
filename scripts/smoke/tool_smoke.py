@@ -17,6 +17,7 @@ some tools need an option (a page range, a password) before they run.
 
 Needs a built dist/ served by scripts/smoke/serve_dist.py.
 Usage: python scripts/smoke/tool_smoke.py [base_url] [out.json] [page-filter]
+Set SMOKE_SHARD=0/2 and 1/2 to split the run across two processes.
 """
 
 import io
@@ -38,6 +39,8 @@ ONLY = sys.argv[3] if len(sys.argv) > 3 else ""
 PAGES = Path(__file__).resolve().parents[2] / "src" / "pages"
 TIMEOUT_S = {"large": 150}
 DEFAULT_TIMEOUT_S = 60
+NO_BUTTON_S = 12
+SHARD = os.environ.get("SMOKE_SHARD", "")  # "i/n" runs every n-th tool from i
 
 
 def pdf_bytes(pages: int, password: str = "") -> bytes:
@@ -107,11 +110,16 @@ def first_ext(accept: str) -> str:
     accept = accept.lower()
     if "application/pdf" in accept or ".pdf" in accept:
         return ".pdf"
-    exts = re.findall(r"\.[a-z0-9]+", accept)
+    exts = re.findall(r"(?:^|[\s,])(\.[a-z0-9]+)", accept)
     if exts:
         return ".tiff" if exts[0] == ".tif" else exts[0]
-    if "image/" in accept:
-        return ".png"
+    mimes = {"image/webp": ".webp", "image/jpeg": ".jpg", "image/png": ".png",
+             "image/svg": ".svg", "image/bmp": ".bmp", "image/tif": ".tiff",
+             "text/plain": ".txt", "application/json": ".json",
+             "text/markdown": ".md", "image/": ".png"}
+    for mime, ext in mimes.items():
+        if mime in accept:
+            return ext
     return ".pdf"
 
 
@@ -142,6 +150,9 @@ def cases_for(ext: str):
 
 
 def alert_text(page) -> str:
+    inline = page.locator("#error-message")  # in-page error panels (AI tools)
+    if inline.count() and inline.first.is_visible():
+        return "inline: " + (inline.first.text_content() or "").strip()[:150]
     modal = page.locator("#alert-modal")
     if modal.count() and modal.first.is_visible():
         title = page.locator("#alert-title").first.text_content() or ""
@@ -166,6 +177,10 @@ def run_case(browser, name: str, path: Path, timeout_s: int) -> dict:
         deadline = started + timeout_s
         clicked = False
         while time.time() < deadline:
+            busy = page.locator("#loader-modal")
+            busy = busy.count() and busy.first.is_visible()
+            if not clicked and not busy and time.time() - started > NO_BUTTON_S:
+                break  # the page never offered a usable process button
             if downloads:
                 result, detail = "download", downloads[0]
                 break
@@ -217,7 +232,10 @@ def main() -> int:
     rows = []
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        for name, ext in tool_pages():
+        shard_i, shard_n = (int(x) for x in (SHARD or "0/1").split("/"))
+        for idx, (name, ext) in enumerate(tool_pages()):
+            if idx % shard_n != shard_i:
+                continue
             for case, data in cases_for(ext).items():
                 f = tmp / f"{case}-smoke{ext}"
                 f.write_bytes(data)

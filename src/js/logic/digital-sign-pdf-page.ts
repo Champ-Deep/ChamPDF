@@ -279,7 +279,15 @@ async function updatePdfDisplay(): Promise<void> {
         }
     } catch (error) {
         console.error('Error loading PDF:', error);
-        metaSpan.textContent = `${formatBytes(state.pdfFile.size)}`;
+        state.pdfFile = null;
+        state.pdfBytes = null;
+        fileDisplayArea.innerHTML = '';
+        hideCertificateSection();
+        updateProcessButton();
+        showAlert(
+            'Invalid PDF',
+            'Could not open this PDF. It may be empty, damaged or password-protected.'
+        );
     }
 }
 

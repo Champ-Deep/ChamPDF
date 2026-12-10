@@ -256,6 +256,35 @@ export class PyMuPDF {
     }
   }
 
+  /**
+   * One LlamaIndex-style document per page ({ text, metadata }), the shape
+   * the old PyMuPDF4LLM `to_llamaindex` export gave Prepare PDF for AI.
+   */
+  async pdfToLlamaIndex(
+    file: Blob & { name?: string }
+  ): Promise<
+    { text: string; metadata: Record<string, string | number> }[]
+  > {
+    const doc = await this.open(file);
+    try {
+      const total = doc.getPageCount();
+      const docs = [];
+      for (let i = 0; i < total; i++) {
+        docs.push({
+          text: doc.getPage(i).getText('text').trim(),
+          metadata: {
+            file_name: file.name ?? 'document.pdf',
+            page: i + 1,
+            total_pages: total,
+          },
+        });
+      }
+      return docs;
+    } finally {
+      doc.close();
+    }
+  }
+
   /** Recompress / garbage-collect a PDF to shrink it. */
   async compressPdf(
     file: Blob,

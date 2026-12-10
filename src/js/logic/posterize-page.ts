@@ -283,9 +283,19 @@ async function handleFileSelect(files: FileList | null) {
     if (files && files.length > 0) {
         const file = files[0];
         if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+            try {
+                const bytes = new Uint8Array(await file.arrayBuffer());
+                pageState.pdfJsDoc = await getPDFDocument({ data: bytes }).promise;
+                pageState.pdfBytes = bytes;
+            } catch (e) {
+                console.error('Could not open PDF:', e);
+                showAlert(
+                    'Invalid PDF',
+                    'Could not open this PDF. It may be empty, damaged or password-protected.'
+                );
+                return;
+            }
             pageState.file = file;
-            pageState.pdfBytes = new Uint8Array(await file.arrayBuffer());
-            pageState.pdfJsDoc = await getPDFDocument({ data: pageState.pdfBytes }).promise;
             pageState.pageSnapshots = {};
             pageState.currentPage = 1;
 
