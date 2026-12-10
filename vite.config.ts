@@ -3,7 +3,6 @@ import type { IncomingMessage, ServerResponse } from 'http';
 import type { Connect } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
-import { viteStaticCopy } from 'vite-plugin-static-copy';
 import viteCompression from 'vite-plugin-compression';
 import handlebars from 'vite-plugin-handlebars';
 import { resolve } from 'path';
@@ -271,24 +270,10 @@ function getRollupInputs(): Record<string, string> {
 export default defineConfig(() => {
   const USE_CDN = process.env.VITE_USE_CDN === 'true';
 
-  const staticCopyTargets = [
-    {
-      src: 'node_modules/@bentopdf/gs-wasm/assets/*.wasm',
-      dest: 'ghostscript-wasm',
-    },
-    {
-      src: 'node_modules/@bentopdf/gs-wasm/assets/*.js',
-      dest: 'ghostscript-wasm',
-    },
-    {
-      src: 'node_modules/embedpdf-snippet/dist/pdfium.wasm',
-      dest: 'embedpdf',
-    },
-    // The LibreOffice WASM runtime ships from public/libreoffice-wasm/
-    // (soffice.js, soffice.wasm.gz, soffice.data.gz, workers). Copying it
-    // from node_modules here only produced a dead, 250 MB nested
-    // libreoffice-wasm/node_modules/ tree in dist, so it is not copied.
-  ];
+  // Ghostscript ships from public/ghostscript-wasm/, LibreOffice from
+  // public/libreoffice-wasm/, and pdfium.wasm is bundled by the import in
+  // edit-pdf-page.ts. Copying them from node_modules only produced dead
+  // nested node_modules/ trees in dist, so nothing is copied.
 
   return {
     base: (process.env.BASE_URL || '/').replace(/\/?$/, '/'),
@@ -321,9 +306,6 @@ export default defineConfig(() => {
           global: true,
           process: true,
         },
-      }),
-      viteStaticCopy({
-        targets: staticCopyTargets,
       }),
       viteCompression({
         algorithm: 'brotliCompress',
