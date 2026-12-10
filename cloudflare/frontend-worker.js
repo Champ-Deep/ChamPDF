@@ -1,6 +1,7 @@
 // ChamPDF frontend Worker. Static assets are served by the assets binding;
-// this code only runs for /api/* (wrangler run_worker_first). It replaces
-// nginx.railway.conf.template: same /api/ path, same forwarded headers.
+// this code only runs for the run_worker_first paths in wrangler.jsonc (/api/*,
+// /docs, /openapi.json, /s/*, the LibreOffice gz files). It replaces
+// nginx.railway.conf.template and vercel.json: same paths, same forwarded headers.
 // shortcut: Host cannot be overridden on a Worker subrequest, so the backend
 // sees its own hostname; the original host is sent in X-Forwarded-Host.
 // Upgrade when: the backend starts routing on the Host header.
@@ -16,7 +17,7 @@ const SECURITY_HEADERS = {
 
 export async function proxyToBackend(request, env) {
   const url = new URL(request.url);
-  const origin = new URL(env.BACKEND_ORIGIN);
+  const origin = new URL(env.BACKEND_ORIGIN || 'https://champdf-api.internal');
   const target = new URL(url.pathname + url.search, origin);
 
   const headers = new Headers(request.headers);
@@ -28,15 +29,19 @@ export async function proxyToBackend(request, env) {
   headers.set('X-Forwarded-Port', '443');
 
   // redirect: 'manual' mirrors nginx proxy_redirect off (Location passes through).
-  const upstream = await fetch(
-    new Request(target, {
-      method: request.method,
-      headers,
-      body: request.body,
-      duplex: 'half', // streaming body; required by the Fetch spec and by Node (tests)
-      redirect: 'manual',
-    })
-  );
+  const upstreamRequest = new Request(target, {
+    method: request.method,
+    headers,
+    body: request.body,
+    duplex: 'half', // streaming body; required by the Fetch spec and by Node (tests)
+    redirect: 'manual',
+  });
+  // On Cloudflare the backend is the champdf-api Worker, reached over a service
+  // binding (env.API): no public hostname, no extra hop. BACKEND_ORIGIN stays
+  // as the fallback for pointing a preview at another backend.
+  const upstream = env.API
+    ? await env.API.fetch(upstreamRequest)
+    : await fetch(upstreamRequest);
 
   const response = new Response(upstream.body, upstream);
   for (const [k, v] of Object.entries(SECURITY_HEADERS))
@@ -68,12 +73,28 @@ async function serveWasm(request, env, type) {
   });
 }
 
+// Paths the old hosts rewrote (vercel.json, nginx): API docs come from the
+// backend, signer links /s/<token> open the signing page.
+const isBackendPath = (p) =>
+  p.startsWith('/api/') || p === '/docs' || p === '/openapi.json';
+
 export default {
   async fetch(request, env) {
-    const wasmType = WASM_TYPES[new URL(request.url).pathname];
+    const url = new URL(request.url);
+    const wasmType = WASM_TYPES[url.pathname];
     if (wasmType) return serveWasm(request, env, wasmType);
-    if (!env.BACKEND_ORIGIN) {
-      return new Response('BACKEND_ORIGIN is not set', { status: 500 });
+    if (url.pathname.startsWith('/s/') && env.ASSETS) {
+      return env.ASSETS.fetch(
+        new Request(new URL('/sign-document', url), request)
+      );
+    }
+    if (!isBackendPath(url.pathname) && env.ASSETS)
+      return env.ASSETS.fetch(request);
+    if (!env.API && !env.BACKEND_ORIGIN) {
+      return new Response(
+        'No backend configured (API binding or BACKEND_ORIGIN)',
+        { status: 500 }
+      );
     }
     try {
       return await proxyToBackend(request, env);

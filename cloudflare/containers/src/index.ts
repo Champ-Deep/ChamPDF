@@ -14,8 +14,8 @@ export interface Env {
   CHAMPDF: DurableObjectNamespace<ChamPdfBackend>;
   DB: D1Database;
   FILES: R2Bucket;
-  ENVIRONMENT: "local" | "deepify" | "staging" | "production";
-  ACCESS_MODE: "none" | "shared-token" | "cf-access";
+  ENVIRONMENT: "local" | "deepify" | "staging" | "preview" | "production";
+  ACCESS_MODE: "none" | "shared-token" | "cf-access" | "binding-only";
   CONTAINER_INSTANCES: string;
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
@@ -23,6 +23,33 @@ export interface Env {
   SIGN_ORIGIN?: string; // Sign stays on its stateful origin (Railway) in Phase 1
   CHAMPDF_INTERNAL_TOKEN?: string; // secret, guards the d1/r2 outbound handlers
   CHAMPDF_ADMIN_TOKEN?: string; // secret, passed through to the backend admin API
+  // Optional provider keys and settings, set with `wrangler secret put` per env and passed to the
+  // container unchanged. Unset ones are left out, so the backend reports that feature as off.
+  [key: string]: unknown;
+}
+
+// Same names the backend reads today (docs/DEPLOYMENT.md, backend/config.py).
+export const PASSTHROUGH = [
+  "ALLOWED_ORIGINS",
+  "CLERK_ISSUER", "CLERK_JWKS_URL", "CLERK_SECRET_KEY", "CHAMPDF_API_KEY_EMAIL_DOMAINS",
+  "GROQ_API_KEY", "GROQ_MODEL", "GROQ_WHISPER_MODEL", "TRANSCRIBE_PROVIDER",
+  "GEMINI_API_KEY", "GEMINI_DETECT_MODEL", "GEMINI_IMAGE_MODEL", "GEMINI_VIDEO_MODEL",
+  "OPENROUTER_API_KEY", "OPENROUTER_MODEL", "OPENROUTER_REFERER", "OPENROUTER_VIA_TREG",
+  "VIDEO_GPU_PROVIDER", "REPLICATE_API_TOKEN", "REPLICATE_PROPAINTER_MODEL", "REPLICATE_VIA_TREG",
+  "PROPAINTER_ENABLED", "GPU_VIDEO_TIMEOUT", "MEDIA_HOSTED_TIMEOUT_S", "MEDIA_MAX_COST_USD", "SOFFICE_TIMEOUT_S",
+  "TREG_BASE_URL", "TREG_META_APP", "TREG_ORG", "TREG_ORG_ID", "TREG_TOKEN",
+  "PDF_TSA_URL",
+  "CHAMPDF_ORG_SIGN_DISPLAY_NAME", "CHAMPDF_ORG_SIGN_P12_B64", "CHAMPDF_ORG_SIGN_P12_PASSWORD", "CHAMPDF_ORG_SIGN_ROLE",
+  "CHAMPBEAM_API_URL", "CHAMPBEAM_API_KEY", "CHAMPBEAM_API_TOKEN",
+] as const;
+
+export function passthroughVars(env: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const k of PASSTHROUGH) {
+    const v = env[k];
+    if (typeof v === "string" && v !== "") out[k] = v;
+  }
+  return out;
 }
 
 export class ChamPdfBackend extends Container<Env> {
@@ -36,6 +63,8 @@ export class ChamPdfBackend extends Container<Env> {
   constructor(ctx: ConstructorParameters<typeof Container>[0], env: Env) {
     super(ctx, env);
     this.envVars = {
+      ...passthroughVars(env as unknown as Record<string, unknown>),
+      UVICORN_HOST: "0.0.0.0",
       // Deliberately a scratch path: nothing the app writes here survives a stop.
       CHAMPDF_DB_PATH: "/tmp/champdf/champdf.db",
       LOG_LEVEL: "INFO",

@@ -23,3 +23,6 @@ test("cf-access: no JWT, unset team, or TODO audience is 403 before any network 
   assert.equal((await gate(req({ "cf-access-jwt-assertion": "a.b.c" }), { ...e, ACCESS_TEAM_DOMAIN: undefined }))?.status, 403);
   assert.equal((await gate(req({ "cf-access-jwt-assertion": "a.b.c" }), { ...e, ACCESS_AUD: "TODO_ACCESS_AUD" }))?.status, 403);
 });
+test("binding-only passes every request (the Worker has no public hostname; check-config enforces it)", async () => {
+  for (const ENVIRONMENT of ["preview", "production"]) assert.equal(await gate(req(), { ENVIRONMENT, ACCESS_MODE: "binding-only" }), null);
+});

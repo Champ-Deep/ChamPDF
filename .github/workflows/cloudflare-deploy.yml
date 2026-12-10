@@ -1,0 +1,173 @@
+name: Cloudflare deploy
+
+# ChamPDF runs fully on Cloudflare:
+#   frontend  Worker "champdf" / "champdf-preview"  (static site + /api proxy over a service binding)
+#   backend   Worker "champdf-api" / "champdf-api-preview" + Containers (Python API), D1 (API keys), R2
+#
+# preview:    every push to a cloudflare/** branch, or a manual run with env=preview
+# production: manual run only (Actions > Cloudflare deploy > Run workflow > env=production)
+#
+# Needs two repository secrets, added once by the repo owner:
+#   CLOUDFLARE_API_TOKEN   token with Workers Scripts, Workers Containers, D1, R2 and Account Settings (read) edit rights
+#   CLOUDFLARE_ACCOUNT_ID  the account that holds the champdf-* resources
+# The account needs the Workers Paid plan (Containers are not on the free plan).
+#
+# Provider keys (GROQ_API_KEY, GEMINI_API_KEY, CLERK_*, ...) are Worker secrets on the backend,
+# set once with `npx wrangler secret put NAME --env <env>` in cloudflare/containers. See
+# docs/CLOUDFLARE-CUTOVER.md. This workflow never reads or prints them.
+
+on:
+  push:
+    branches: ['cloudflare/**']
+  workflow_dispatch:
+    inputs:
+      env:
+        description: 'preview or production'
+        required: true
+        default: preview
+        type: choice
+        options: [preview, production]
+
+concurrency:
+  group: cloudflare-deploy-${{ github.event.inputs.env || 'preview' }}
+  cancel-in-progress: false
+
+env:
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+  DEPLOY_ENV: ${{ github.event.inputs.env || 'preview' }}
+  WRANGLER_SEND_METRICS: 'false'
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: cloudflare/containers
+    outputs:
+      admin_set: ${{ steps.secrets.outputs.admin_set }}
+    steps:
+      - name: Secrets present
+        working-directory: .
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets (see docs/CLOUDFLARE-CUTOVER.md)."
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: cloudflare/containers/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit -p . && npm test
+
+      - name: Production image, built once and pinned by digest
+        if: env.DEPLOY_ENV == 'production'
+        run: |
+          TAG="champdf-api:${GITHUB_SHA::12}"
+          npx wrangler containers build ../../backend -t "$TAG" -p
+          REF=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/$TAG" | grep -m1 '@sha256:')
+          test -n "$REF" || { echo "::error::no registry digest for $TAG"; exit 1; }
+          node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync("wrangler.json"));c.env.production.containers[0].image=process.argv[1];fs.writeFileSync("wrangler.json",JSON.stringify(c,null,2)+"\n")' "$REF"
+          echo "Pinned production image: $REF"
+
+      - name: Config gate (no placeholders, isolated bindings, binding-only backend)
+        run: |
+          node scripts/check-config.mjs
+          out=$(node scripts/check-config.mjs --deployable || true); echo "$out"
+          if echo "$out" | grep -q "^FAIL $DEPLOY_ENV:"; then exit 1; fi
+
+      - name: D1 migrations
+        run: |
+          DB=$(node -e 'const c=require("./wrangler.json");console.log(c.env[process.argv[1]].d1_databases[0].database_name)' "$DEPLOY_ENV")
+          npx wrangler d1 migrations apply "$DB" --remote --env "$DEPLOY_ENV"
+
+      - name: Deploy backend Worker and container
+        run: npx wrangler deploy --env "$DEPLOY_ENV"
+
+      - name: Internal tokens (created once, never printed)
+        id: secrets
+        run: |
+          have=$(npx wrangler secret list --env "$DEPLOY_ENV" --format json 2>/dev/null || echo '[]')
+          if ! echo "$have" | grep -q '"CHAMPDF_INTERNAL_TOKEN"'; then
+            openssl rand -hex 24 | npx wrangler secret put CHAMPDF_INTERNAL_TOKEN --env "$DEPLOY_ENV"
+          fi
+          if [ "$DEPLOY_ENV" = "preview" ]; then
+            # Preview gets a fresh admin token each run so the smoke test can issue a throwaway key.
+            T=$(openssl rand -hex 24); echo "::add-mask::$T"
+            echo "$T" | npx wrangler secret put CHAMPDF_ADMIN_TOKEN --env preview
+            echo "$T" > "$RUNNER_TEMP/admin_token"
+            echo "admin_set=true" >> "$GITHUB_OUTPUT"
+          elif ! echo "$have" | grep -q '"CHAMPDF_ADMIN_TOKEN"'; then
+            openssl rand -hex 24 | npx wrangler secret put CHAMPDF_ADMIN_TOKEN --env production
+            echo "::notice::Production CHAMPDF_ADMIN_TOKEN was created. Set your own value with wrangler secret put to use the admin API."
+          fi
+      - uses: actions/upload-artifact@v7
+        if: env.DEPLOY_ENV == 'preview'
+        with:
+          name: preview-admin-token
+          path: ${{ runner.temp }}/admin_token
+          retention-days: 1
+
+  frontend:
+    needs: backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Build and deploy the site Worker
+        id: deploy
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          if [ "$DEPLOY_ENV" = "preview" ]; then ARGS="--env preview"; else ARGS=""; fi
+          npx wrangler deploy $ARGS | tee "$RUNNER_TEMP/deploy.log"
+          URL=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/deploy.log" | head -1)
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "Deployed: ${URL:-custom domain only}"
+      - name: LibreOffice runtime to R2 (over the 25 MiB asset cap)
+        run: |
+          for f in soffice.wasm.gz soffice.data.gz; do
+            npx wrangler r2 object put "champdf-wasm/$f" --file "dist/libreoffice-wasm/$f" --remote
+          done
+
+  smoke:
+    needs: [backend, frontend]
+    if: needs.frontend.outputs.url != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v7
+        if: needs.backend.outputs.admin_set == 'true'
+        with:
+          name: preview-admin-token
+          path: ${{ runner.temp }}/tok
+      - run: pip install requests pymupdf pillow cryptography playwright
+      - name: Backend tools through the live site
+        run: |
+          if [ -f "$RUNNER_TEMP/tok/admin_token" ]; then export CHAMPDF_ADMIN_TOKEN=$(cat "$RUNNER_TEMP/tok/admin_token"); fi
+          python scripts/smoke/api_smoke.py "${{ needs.frontend.outputs.url }}" api-smoke.json
+      - name: Every tool page in a real browser
+        if: always()
+        run: |
+          python -m playwright install --with-deps chromium
+          python scripts/smoke/tool_smoke.py "${{ needs.frontend.outputs.url }}" tool-smoke.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-${{ env.DEPLOY_ENV }}-${{ github.sha }}
+          path: '*-smoke.json'

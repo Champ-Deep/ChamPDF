@@ -127,8 +127,8 @@ test("r2: PUT then GET round-trips under tmp/, missing key is 404", async () => 
 });
 
 test("container: envVars carry d1 mode and both tokens from the Worker env, entrypoint kept", () => {
-  const c = new ChamPdfBackend({} as any, { CHAMPDF_INTERNAL_TOKEN: "i", CHAMPDF_ADMIN_TOKEN: "a" } as any);
-  assert.deepEqual(c.envVars, { CHAMPDF_DB_PATH: "/tmp/champdf/champdf.db", LOG_LEVEL: "INFO", CHAMPDF_KEYS_BACKEND: "d1", CHAMPDF_INTERNAL_TOKEN: "i", CHAMPDF_ADMIN_TOKEN: "a" });
+  const c = new ChamPdfBackend({} as any, { CHAMPDF_INTERNAL_TOKEN: "i", CHAMPDF_ADMIN_TOKEN: "a", GROQ_API_KEY: "g", DB: {} } as any);
+  assert.deepEqual(c.envVars, { GROQ_API_KEY: "g", UVICORN_HOST: "0.0.0.0", CHAMPDF_DB_PATH: "/tmp/champdf/champdf.db", LOG_LEVEL: "INFO", CHAMPDF_KEYS_BACKEND: "d1", CHAMPDF_INTERNAL_TOKEN: "i", CHAMPDF_ADMIN_TOKEN: "a" });
   assert.deepEqual(c.entrypoint, ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]);
   assert.equal(ChamPdfBackend.outboundByHost["d1.champdf.internal"], d1);
   assert.equal(ChamPdfBackend.outboundByHost["r2.champdf.internal"], r2);
@@ -200,4 +200,10 @@ test("sign: SIGN_ORIGIN TODO_, empty or unset is 503 and nothing is forwarded", 
     assert.deepEqual(await res.json(), { detail: "sign origin not configured" });
     assert.equal(originCalls.length + doCalls.length, 0);
   }
+});
+
+test("passthroughVars copies only listed, non-empty provider settings", async () => {
+  const { passthroughVars } = await import("../src/index.ts");
+  const out = passthroughVars({ GROQ_API_KEY: "g", GEMINI_API_KEY: "", CHAMPDF_INTERNAL_TOKEN: "t", RANDOM: "x", DB: {} });
+  assert.deepEqual(out, { GROQ_API_KEY: "g" });
 });

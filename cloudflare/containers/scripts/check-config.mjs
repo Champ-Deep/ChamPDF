@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 const cfg = JSON.parse(readFileSync(new URL("../wrangler.json", import.meta.url), "utf8"));
 const errs = [];
-const gated = ["staging", "production"]; // envs that may deploy to Cloudflare
+const gated = ["staging", "preview", "production"]; // envs that may deploy to Cloudflare
 const seen = { d1: new Map(), r2: new Map() };
 for (const [name, e] of Object.entries(cfg.env)) {
   const d1 = e.d1_databases?.[0], r2 = e.r2_buckets?.[0];
@@ -17,6 +17,7 @@ for (const [name, e] of Object.entries(cfg.env)) {
   if (gated.includes(name) && /TODO_/.test(JSON.stringify(e))) errs.push(`${name}: unresolved TODO_ placeholder (fill the overlay before deploying)`);
   if (name === "production" && !/@sha256:[0-9a-f]{64}$/.test(e.containers?.[0]?.image ?? "")) errs.push("production: container image must be pinned as <ref>@sha256:<digest>");
   if (name !== "production" && name !== "local" && e.vars?.ACCESS_MODE === "none") errs.push(`${name}: ACCESS_MODE none is only allowed in local/production`);
+  if (e.vars?.ACCESS_MODE === "binding-only" && (e.workers_dev !== false || e.preview_urls !== false || e.routes?.length || e.route)) errs.push(`${name}: ACCESS_MODE binding-only needs workers_dev false, preview_urls false and no routes`);
 }
 if (JSON.stringify(cfg.compatibility_flags) !== '["nodejs_compat"]' || !/^\d{4}-\d\d-\d\d$/.test(cfg.compatibility_date)) errs.push("compatibility date/flags not pinned");
 const full = process.argv.includes("--deployable"); // staging/prod deploy gate

@@ -1,22 +1,45 @@
 {
-  // ChamPDF frontend on Cloudflare. API traffic is proxied to the VPS backend.
-  // Preview: npx wrangler deploy (runs the build)
-  // Production domains are added in the dashboard, see the cutover runbook.
-  "name": "champdf-preview",
+  // ChamPDF on Cloudflare: this Worker serves the built site (dist) and passes
+  // /api/*, /docs and /openapi.json to the backend Worker over a service
+  // binding. The backend (cloudflare/containers, Worker "champdf-api") runs the
+  // Python API in Cloudflare Containers and has no public hostname of its own.
+  //
+  // Deploys run from .github/workflows/cloudflare-deploy.yml:
+  //   preview:    push to cloudflare/** branches -> champdf-preview.<account>.workers.dev
+  //   production: manual run with env=production -> Worker "champdf" (custom domain added at cutover)
+  // Runbook: docs/CLOUDFLARE-CUTOVER.md
+  "name": "champdf",
   "main": "cloudflare/frontend-worker.js",
   "compatibility_date": "2026-10-01",
-  "workers_dev": true,
+  "workers_dev": false,
   "preview_urls": false,
-  // Same bundle Railway builds: no docs (Dockerfile.frontend's .dockerignore drops *.md).
-  "build": { "command": "VITE_USE_CDN=true npm run build" },
+  "build": {
+    "command": "VITE_USE_CDN=true npm run build && cp public/.assetsignore dist/.assetsignore",
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/libreoffice-wasm/soffice.wasm.gz", "/libreoffice-wasm/soffice.data.gz"]
+    "not_found_handling": "404-page",
+    "run_worker_first": [
+      "/api/*",
+      "/docs",
+      "/openapi.json",
+      "/s/*",
+      "/libreoffice-wasm/soffice.wasm.gz",
+      "/libreoffice-wasm/soffice.data.gz",
+    ],
   },
   "r2_buckets": [{ "binding": "WASM", "bucket_name": "champdf-wasm" }],
-  "vars": {
-    "BACKEND_ORIGIN": "https://champdf-api.64.227.154.215.sslip.io"
-  }
+  "services": [{ "binding": "API", "service": "champdf-api" }],
+  "observability": { "enabled": true },
+
+  "env": {
+    "preview": {
+      "name": "champdf-preview",
+      "workers_dev": true,
+      "preview_urls": false,
+      "r2_buckets": [{ "binding": "WASM", "bucket_name": "champdf-wasm" }],
+      "services": [{ "binding": "API", "service": "champdf-api-preview" }],
+    },
+  },
 }

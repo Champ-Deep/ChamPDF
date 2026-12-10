@@ -52,4 +52,58 @@ describe('frontend worker /api proxy', () => {
     expect(res.headers.get('Content-Encoding')).toBe('gzip');
     expect(res.headers.get('Content-Type')).toBe('application/wasm');
   });
+
+  it('prefers the API service binding over BACKEND_ORIGIN', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const seen: Request[] = [];
+    const API = {
+      fetch: async (r: Request) => {
+        seen.push(r);
+        return new Response('{"ok":true}', { status: 200 });
+      },
+    };
+    const res = await worker.fetch(
+      new Request('https://champdf.com/api/capabilities?a=1'),
+      { API }
+    );
+    expect(res.status).toBe(200);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(new URL(seen[0].url).pathname + new URL(seen[0].url).search).toBe(
+      '/api/capabilities?a=1'
+    );
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  });
+
+  it('sends /docs and /openapi.json to the backend and /s/<token> to the signing page', async () => {
+    const API = { fetch: vi.fn(async () => new Response('api')) };
+    const ASSETS = {
+      fetch: vi.fn(async (r: Request) => new Response(new URL(r.url).pathname)),
+    };
+    expect(
+      await (
+        await worker.fetch(new Request('https://champdf.com/docs'), {
+          API,
+          ASSETS,
+        })
+      ).text()
+    ).toBe('api');
+    expect(
+      await (
+        await worker.fetch(new Request('https://champdf.com/openapi.json'), {
+          API,
+          ASSETS,
+        })
+      ).text()
+    ).toBe('api');
+    expect(
+      await (
+        await worker.fetch(new Request('https://champdf.com/s/abc123'), {
+          API,
+          ASSETS,
+        })
+      ).text()
+    ).toBe('/sign-document');
+    expect(API.fetch).toHaveBeenCalledTimes(2);
+  });
 });

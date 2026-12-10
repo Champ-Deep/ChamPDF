@@ -18,6 +18,9 @@ export function safeEqual(a: string, b: string): boolean {
 
 // Fails closed: every non-local, non-production env must have a configured gate.
 export async function gate(req: Request, env: GateEnv): Promise<Response | null> {
+  // binding-only: the Worker has no public hostname (workers_dev false, no routes; enforced by
+  // scripts/check-config.mjs), so the only caller is the frontend Worker's service binding.
+  if (env.ACCESS_MODE === "binding-only") return null;
   if (env.ACCESS_MODE === "none") {
     return env.ENVIRONMENT === "deepify" || env.ENVIRONMENT === "staging"
       ? new Response("staging gate not configured", { status: 503 })
