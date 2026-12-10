@@ -57,6 +57,88 @@ describe('mupdf-engine layers (PDF Layers tool)', () => {
   });
 });
 
+describe('mupdf-engine deleteOCG keeps a valid structure', () => {
+  it('hoists children, cleans every reference, and qpdf --check passes', async () => {
+    const engine = new PyMuPDF();
+    const doc = await engine.open(await blankPdf());
+    const a = doc.addOCG('Alpha');
+    const child = doc.addOCGWithParent('Alpha child', a);
+    const grand = doc.addOCGWithParent('Alpha grandchild', child);
+    const b = doc.addOCG('Beta');
+    // References a viewer keeps elsewhere: radio groups, usage, alt config, OCMD.
+    const raw = (doc as any)._doc as mupdf.PDFDocument;
+    const props = raw.getTrailer().get('Root').get('OCProperties');
+    const ref = (x: number) => raw.newIndirect(x);
+    const arr = (...xs: any[]) => {
+      const o = raw.newArray();
+      xs.forEach((x) => o.push(x));
+      return o;
+    };
+    const d = props.get('D');
+    d.put('RBGroups', arr(arr(ref(a), ref(b))));
+    const usage = raw.newDictionary();
+    usage.put('OCGs', arr(ref(a), ref(b)));
+    d.put('AS', arr(usage));
+    const alt = raw.newDictionary();
+    alt.put('Order', arr(ref(a), arr(ref(child)), ref(b)));
+    alt.put('OFF', arr(ref(a)));
+    props.put('Configs', arr(alt));
+    const ocmd = raw.newDictionary();
+    ocmd.put('Type', raw.newName('OCMD'));
+    ocmd.put('OCGs', arr(ref(a), ref(b)));
+    const res = raw.findPage(0).get('Resources');
+    const p = raw.newDictionary();
+    p.put('MC0', raw.addObject(ocmd));
+    res.put('Properties', p);
+
+    doc.deleteOCG(a);
+    const saved = doc.save();
+    const again = await engine.open(saved);
+    expect(again.getLayerConfig().map((l) => [l.text, l.depth])).toEqual([
+      ['Alpha child', 0],
+      ['Alpha grandchild', 1],
+      ['Beta', 0],
+    ]);
+
+    const out = mupdf.PDFDocument.openDocument(
+      saved,
+      'application/pdf'
+    ) as mupdf.PDFDocument;
+    const op = out.getTrailer().get('Root').get('OCProperties');
+    const shape = (o: any): unknown =>
+      o.isArray()
+        ? Array.from({ length: o.length }, (_, i) => shape(o.get(i)))
+        : o.resolve().get('Name').asString();
+    expect(shape(op.get('D').get('Order'))).toEqual([
+      'Alpha child',
+      ['Alpha grandchild'],
+      'Beta',
+    ]);
+    expect(shape(op.get('D').get('RBGroups'))).toEqual([['Beta']]);
+    expect(shape(op.get('D').get('AS').get(0).get('OCGs'))).toEqual(['Beta']);
+    const cfg = op.get('Configs').get(0);
+    expect(shape(cfg.get('Order'))).toEqual(['Alpha child', 'Beta']);
+    expect(cfg.get('OFF').length).toBe(0);
+    const mc = out.findPage(0).get('Resources').get('Properties').get('MC0');
+    expect(shape(mc.get('OCGs'))).toEqual(['Beta']);
+
+    // Second reader: qpdf's own structure check.
+    const createModule = (await import('@neslinesli93/qpdf-wasm')).default;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const qpdf: any = await (createModule as any)({
+      locateFile: () =>
+        new URL(
+          '../../node_modules/@neslinesli93/qpdf-wasm/dist/qpdf.wasm',
+          import.meta.url
+        ).pathname,
+      print: () => {},
+      printErr: () => {},
+    });
+    qpdf.FS.writeFile('/in.pdf', saved);
+    expect(qpdf.callMain(['--check', '/in.pdf'])).toBe(0);
+  });
+});
+
 describe('mupdf-engine locked input', () => {
   it('refuses a password-protected PDF instead of writing a broken copy', async () => {
     const raw = mupdf.PDFDocument.openDocument(

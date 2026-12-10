@@ -5,6 +5,7 @@
 
 import loadWASM from '@bentopdf/gs-wasm';
 import { getWasmBaseUrl, fetchWasmFile } from '../config/wasm-cdn-config.js';
+import { getPDFDocument } from './helpers.js';
 import { PDFDocument, PDFDict, PDFName, PDFArray } from 'pdf-lib';
 
 interface GhostscriptModule {
@@ -35,14 +36,19 @@ async function assertReadablePdf(pdfData: Uint8Array): Promise<void> {
   if (!head.includes('%PDF')) {
     throw new Error('This file is empty or not a valid PDF.');
   }
-  const doc = await PDFDocument.load(pdfData, {
-    ignoreEncryption: true,
-    updateMetadata: false,
-  });
-  if (doc.isEncrypted) {
-    throw new Error(
-      'This PDF is password-protected. Unlock it first with the Decrypt PDF tool, then try again.'
-    );
+  // Ghostscript reads owner-password-only files itself; refuse only when a
+  // user password is needed to open the file at all.
+  try {
+    const task = getPDFDocument(pdfData.slice());
+    await task.promise;
+    await task.destroy();
+  } catch (e) {
+    if ((e as Error)?.name === 'PasswordException') {
+      throw new Error(
+        'This PDF needs a password to open. Unlock it first with the Decrypt PDF tool, then try again.',
+        { cause: e }
+      );
+    }
   }
 }
 

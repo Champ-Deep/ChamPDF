@@ -59,8 +59,8 @@ def client(tmp_path_factory):
     os.environ["CHAMPDF_DB_PATH"] = str(d / "champdf.db")
     os.environ["CHAMPDF_SIGN_DATA_DIR"] = str(d / "signdata")
     os.environ["CHAMPDF_ADMIN_TOKEN"] = ADMIN_TOKEN
-    os.environ["SIGN_ADMIN_EMAIL"] = "deep@championsmail.com"
-    os.environ["SIGN_ADMIN_NAME"] = "Deep"
+    os.environ["SIGN_ADMIN_EMAIL"] = "sender@example.org"
+    os.environ["SIGN_ADMIN_NAME"] = "Pat"
     os.environ["SIGN_SEAL_TIMESTAMP"] = "false"  # no TSA on the network in CI
     os.environ["SIGN_PUBLIC_BASE_URL"] = BASE
     os.environ["SIGN_PROVIDER"] = "native"
@@ -205,13 +205,13 @@ def test_preview_shows_the_countersigner(client):
         json={"template_id": "mutual-nda-v1", "fields": {
             "counterparty_entity": "Acme", "counterparty_address": "1 MG Road", "purpose": "Testing"},
             "signer": {"name": "Jane Doe", "email": "jane.doe@acme.example", "designation": "Director"},
-            "countersigner": {"name": "Sreedeep Surapaneni", "email": "deep@championsmail.com", "designation": "Director"}},
+            "countersigner": {"name": "Pat Example", "email": "sender@example.org", "designation": "Director"}},
         headers=ADMIN,
     )
     assert r.status_code == 200, r.text
     with fitz.open(stream=r.content, filetype="pdf") as d:
         text = "".join(p.get_text() for p in d)
-    assert "Jane Doe" in text and "Sreedeep Surapaneni" in text
+    assert "Jane Doe" in text and "Pat Example" in text
 
 
 def test_validation_errors(client):
@@ -262,7 +262,7 @@ def test_full_spine_typed_signature(client, outbox):
 
     invite = [e for e in outbox if e.tags.get("kind") == "invitation"]
     assert len(invite) == 1 and invite[0].to == ["jane.doe@acme.example"]
-    assert invite[0].reply_to == "deep@championsmail.com"
+    assert invite[0].reply_to == "sender@example.org"
     token = link_from(outbox)
     assert doc["dev_links"][doc["recipients"][0]["id"]].endswith(token)
 
@@ -370,7 +370,7 @@ def test_full_spine_typed_signature(client, outbox):
 
     # Both parties get the sealed file, attached, with the hash in the body.
     executed = [e for e in outbox if e.tags.get("kind") == "executed"]
-    assert sorted(e.to[0] for e in executed) == ["deep@championsmail.com", "jane.doe@acme.example"]
+    assert sorted(e.to[0] for e in executed) == ["jane.doe@acme.example", "sender@example.org"]
     for e in executed:
         assert len(e.attachments) == 1
         assert hashlib.sha256(e.attachments[0].content).hexdigest() == sealed_sha
@@ -430,7 +430,7 @@ def test_drawn_signature_is_embedded(client, outbox):
 
 
 def test_countersigner_sequential_flow(client, outbox):
-    doc = create_doc(client, countersigner={"name": "Sreedeep Surapaneni", "email": "deep@championsmail.com", "designation": "Director"})
+    doc = create_doc(client, countersigner={"name": "Pat Example", "email": "sender@example.org", "designation": "Director"})
     assert [r["role"] for r in doc["recipients"]] == ["signer", "countersigner"]
     # Only the first party is invited at send time.
     assert [e.to[0] for e in outbox if e.tags.get("kind") == "invitation"] == ["jane.doe@acme.example"]
@@ -448,7 +448,7 @@ def test_countersigner_sequential_flow(client, outbox):
     s2 = verify_to_session(client, token2, outbox)
     client.get(f"/api/sign/s/{token2}/document.pdf", headers=bearer(s2))
     client.post(f"/api/sign/s/{token2}/events", json={"type": "scrolled_to_end"}, headers=bearer(s2))
-    r = client.post(f"/api/sign/s/{token2}/sign", json={"kind": "typed", "name": "Sreedeep Surapaneni", "intent": True}, headers=bearer(s2))
+    r = client.post(f"/api/sign/s/{token2}/sign", json={"kind": "typed", "name": "Pat Example", "intent": True}, headers=bearer(s2))
     assert r.status_code == 200 and r.json()["executed"] is True
 
     d = client.get(f"/api/sign/documents/{doc['id']}", headers=ADMIN).json()
@@ -476,7 +476,7 @@ def test_otp_lockout_notifies_sender_and_resend_rotates_token(client, outbox):
     assert codes == [400, 400, 400, 400, 423]
     assert client.get(f"/api/sign/s/{token}", headers=ip()).json()["detail"]["code"] == "locked"
     locked = [e for e in outbox if e.tags.get("kind") == "otp_locked"]
-    assert locked and locked[0].to == ["deep@championsmail.com"]
+    assert locked and locked[0].to == ["sender@example.org"]
 
     d = client.get(f"/api/sign/documents/{doc['id']}", headers=ADMIN).json()
     assert d["recipients"][0]["locked"] is True

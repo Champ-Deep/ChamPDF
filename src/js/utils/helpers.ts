@@ -464,8 +464,10 @@ export function formatRawDate(raw: string): string {
   return raw;
 }
 
+// pdf-lib cannot decrypt at all, even a file that opens without a password
+// (owner password only); Remove Restrictions handles both kinds.
 export const LOCKED_PDF_MESSAGE =
-  'This PDF is password-protected. Unlock it first with the Decrypt PDF tool, then try again.';
+  'This PDF is encrypted. Open it in the Remove Restrictions tool first (enter the password if it asks for one), then try again.';
 
 /** pdf-lib with ignoreEncryption copies still-encrypted streams into a blank or broken file. */
 export function assertPdfLibUnlocked(doc: { isEncrypted: boolean }): void {

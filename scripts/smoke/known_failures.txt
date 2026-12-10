@@ -1,3 +1,9 @@
 # Tool smoke cases that are expected to FAIL, one "tool case" per line, with
 # the reason after a #. tool_smoke.py exits non-zero on any other FAIL.
 ocr-pdf large  # 300 pages at about 4 s a page is 20 minutes of real OCR with live progress, longer than the 150 s smoke limit. Not a hang: the per-page limit is 120 s.
+add-attachments valid  # needs a second file to attach, picked in another input the harness does not fill
+add-attachments owner  # same: needs a second file to attach
+add-attachments hostile  # same: needs a second file to attach
+edit-attachments valid  # needs the person to tick which attachment to remove
+edit-attachments owner  # same: needs an attachment ticked for removal
+edit-attachments hostile  # same: needs an attachment ticked for removal

@@ -86,8 +86,8 @@ def test_verify_reports_anchor_mismatch_when_chain_was_rewritten():
 
     class _Sender:
         user_id = "user_test"
-        email = "deep@championsmail.com"
-        name = "Deep"
+        email = "sender@example.org"
+        name = "Pat"
         is_admin = True
 
     # Baseline: nothing rewritten, the anchor matches and the report is clean.

@@ -130,6 +130,7 @@ async function flattenPdf() {
 
             const zip = new JSZip();
             let processedCount = 0;
+            const skipped: string[] = [];
 
             for (let i = 0; i < pageState.files.length; i++) {
                 const file = pageState.files[i];
@@ -155,15 +156,17 @@ async function flattenPdf() {
                     processedCount++;
                 } catch (e) {
                     console.error(`Error processing ${file.name}:`, e);
+                    skipped.push(`${file.name} (${lockedOr(e, 'could not be read as a PDF')})`);
                 }
             }
 
             if (processedCount > 0) {
                 const zipBlob = await zip.generateAsync({ type: 'blob' });
                 downloadFile(zipBlob, 'flattened_pdfs.zip');
-                showAlert('Success', `Processed ${processedCount} PDFs.`, 'success', () => { resetState(); });
+                const note = skipped.length ? ` Skipped ${skipped.length}: ${skipped.join('; ')}` : '';
+                showAlert(skipped.length ? 'Done, with skipped files' : 'Success', `Processed ${processedCount} PDFs.${note}`, skipped.length ? 'warning' : 'success', () => { resetState(); });
             } else {
-                showAlert('Error', 'No PDFs could be processed.');
+                showAlert('Error', `No PDFs could be processed: ${skipped.join('; ')}`);
             }
             if (loaderModal) loaderModal.classList.add('hidden');
         }

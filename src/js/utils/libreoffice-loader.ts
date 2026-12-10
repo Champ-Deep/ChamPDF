@@ -26,13 +26,6 @@ const INIT_TIMEOUT_MS = 120_000; // 2 minutes for WASM download + init
 const STARTUP_TIMEOUT_MS = 30_000;
 const CONVERT_TIMEOUT_MS = 180_000; // 3 minutes per file conversion
 
-/**
- * Fetch a pre-gzipped runtime file and return a same-origin blob: URL of the
- * decompressed bytes. The runtime only works if the host sends
- * `Content-Encoding: gzip` for the .gz files (nginx does); Vercel, Vite dev and
- * preview do not, and the WASM init then hangs until the timeout (issue #16).
- * Checking the gzip magic bytes makes it work on any host.
- */
 const ZIP_FORMATS = [
   'docx',
   'docm',
@@ -82,6 +75,13 @@ export function officeContainerProblem(
   return null;
 }
 
+/**
+ * Fetch a pre-gzipped runtime file and return a same-origin blob: URL of the
+ * decompressed bytes. The runtime only works if the host sends
+ * `Content-Encoding: gzip` for the .gz files (nginx does); Vercel, Vite dev and
+ * preview do not, and the WASM init then hangs until the timeout (issue #16).
+ * Checking the gzip magic bytes makes it work on any host.
+ */
 export async function fetchRuntimeAsBlobUrl(
   url: string,
   type: string
@@ -217,11 +217,17 @@ export class LibreOfficeConverter {
     });
 
     // Race: initialization vs async error vs hard timeout.
-    await withTimeout(
-      Promise.race([this.converter.initialize(), asyncErrorPromise]),
-      STARTUP_TIMEOUT_MS,
-      'LibreOffice initialization'
-    );
+    try {
+      await withTimeout(
+        Promise.race([this.converter.initialize(), asyncErrorPromise]),
+        STARTUP_TIMEOUT_MS,
+        'LibreOffice initialization'
+      );
+    } finally {
+      // The worker has its own copy once start-up ends; free the ~80 MB.
+      URL.revokeObjectURL(sofficeWasm);
+      URL.revokeObjectURL(sofficeData);
+    }
 
     this.initialized = true;
 

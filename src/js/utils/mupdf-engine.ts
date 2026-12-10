@@ -352,18 +352,66 @@ class MuDocument {
     return ref.asIndirect();
   }
 
+  /** /Order without `xref`; its children (the array after it) move up to its place. */
+  private orderWithout(arr: any, xref: number): any {
+    const out = this._doc.newArray();
+    for (let i = 0; i < arr.length; i++) {
+      const item = arr.get(i);
+      if (item.isArray()) {
+        const sub = this.orderWithout(item, xref);
+        if (sub.length) out.push(sub);
+      } else if (item.isIndirect() && item.asIndirect() === xref) {
+        const next = i + 1 < arr.length ? arr.get(i + 1) : null;
+        if (next && next.isArray()) {
+          this.orderWithout(next, xref).forEach((c: any) => out.push(c));
+          i++;
+        }
+      } else {
+        out.push(item);
+      }
+    }
+    return out;
+  }
+
+  /** Drop `xref` from one optional content configuration dictionary. */
+  private configWithout(cfg: any, xref: number): void {
+    if (cfg.get('Order').isArray())
+      cfg.put('Order', this.orderWithout(cfg.get('Order'), xref));
+    for (const key of ['ON', 'OFF', 'Locked', 'RBGroups'])
+      if (cfg.get(key).isArray())
+        cfg.put(key, this.withoutRef(cfg.get(key), xref));
+    if (cfg.get('AS').isArray())
+      cfg.get('AS').forEach((usage: any) => {
+        if (usage.get('OCGs').isArray())
+          usage.put('OCGs', this.withoutRef(usage.get('OCGs'), xref));
+      });
+  }
+
   /**
-   * Remove a layer from the layer list. Content drawn inside it stays on the
-   * page (it is no longer switchable), matching what viewers do with an OCG
-   * that is not listed.
+   * Remove a layer. Its child layers move up to its place in the list.
+   * Content drawn inside it stays on the page and is no longer switchable.
+   * Page /Properties entries naming the OCG stay, because the page content
+   * still refers to them by name; OCMDs stop listing it.
    */
   deleteOCG(xref: number): void {
     const props = this.ocProperties(false);
     if (!props) return;
     props.put('OCGs', this.withoutRef(props.get('OCGs'), xref));
-    const d = props.get('D');
-    for (const key of ['Order', 'ON', 'OFF', 'Locked'])
-      if (d.get(key).isArray()) d.put(key, this.withoutRef(d.get(key), xref));
+    this.configWithout(props.get('D'), xref);
+    if (props.get('Configs').isArray())
+      props.get('Configs').forEach((cfg: any) => this.configWithout(cfg, xref));
+    for (let i = 0; i < this._doc.countPages(); i++) {
+      const res = this._doc.findPage(i).get('Resources').get('Properties');
+      if (!res.isDictionary()) continue;
+      res.forEach((p: any) => {
+        const ocgs = p.get('OCGs');
+        if (!p.get('Type').isName() || p.get('Type').asName() !== 'OCMD')
+          return;
+        if (ocgs.isArray()) p.put('OCGs', this.withoutRef(ocgs, xref));
+        else if (ocgs.isIndirect() && ocgs.asIndirect() === xref)
+          p.delete('OCGs');
+      });
+    }
   }
 
   close(): void {

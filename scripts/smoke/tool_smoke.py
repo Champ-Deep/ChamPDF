@@ -14,10 +14,18 @@ Cases per tool:
   empty      0-byte file with the right extension
   corrupt    random bytes with the right extension
   password   AES-256 PDF with a user password (PDF tools only)
+  owner      AES-256 PDF with only an owner password: opens without one
+             (PDF tools only). Must work, or say "Remove Restrictions"
+  hostile    PDF whose file name, layer, attachment, bookmark, form field
+             and Title metadata are an HTML payload (PDF tools only)
   large      300-page PDF (PDF tools only)
 
-A valid file that ends in an alert is reported as "msg" for a person to read:
-some tools need an option (a page range, a password) before they run.
+Verdicts. FAIL when: a valid, owner or hostile input ends in an error alert
+(unless that exact "tool case" is in known_failures.txt with a reason);
+any uncaught page error; the payload ran (window.__xss set); an alert for a
+bad input is empty or says "undefined" or "[object"; a download is empty,
+not the type its name says, or (PDF) blank or unreadable. A hang is retried
+once; the retries are counted and more than one per run (shard) fails it.
 
 Needs a built dist/ served by scripts/smoke/serve_dist.py.
 Usage: python scripts/smoke/tool_smoke.py [base_url] [out.json] [page-filter]
@@ -51,22 +59,54 @@ KNOWN = {
     for line in (Path(__file__).with_name("known_failures.txt")).read_text().splitlines()
     if line.split("#")[0].strip()
 }
+for _line in (Path(__file__).with_name("known_failures.txt")).read_text().splitlines():
+    if _line.split("#")[0].strip():
+        assert len(_line.split("#", 1)) == 2 and _line.split("#", 1)[1].strip(), \
+            f"known_failures.txt needs a reason after #: {_line}"
+XSS = "<img src=x onerror=window.__xss=1>"
+MAGIC = {  # first bytes of each download type we can check cheaply
+    ".pdf": [b"%PDF"], ".png": [b"\x89PNG"], ".jpg": [b"\xff\xd8"],
+    ".jpeg": [b"\xff\xd8"], ".webp": [b"RIFF"], ".gif": [b"GIF8"],
+    ".bmp": [b"BM"], ".tiff": [b"II*\x00", b"MM\x00*"], ".tif": [b"II*\x00", b"MM\x00*"],
+    ".zip": [b"PK"], ".docx": [b"PK"], ".xlsx": [b"PK"], ".pptx": [b"PK"],
+    ".epub": [b"PK"], ".odt": [b"PK"], ".cbz": [b"PK"],
+}
 
 
-def pdf_bytes(pages: int, password: str = "") -> bytes:
+def pdf_bytes(pages: int, password: str = "", owner_only: bool = False) -> bytes:
     doc = pymupdf.open()
     for i in range(pages):
         page = doc.new_page()
         page.insert_text((72, 72), f"ChamPDF smoke page {i + 1}", fontsize=18)
         page.insert_text((72, 110), "The quick brown fox jumps over the lazy dog.")
+    doc.embfile_add("note.txt", b"ChamPDF smoke attachment")  # for attachment tools
     kw = {}
     if password:
         kw = dict(
             encryption=pymupdf.PDF_ENCRYPT_AES_256,
-            user_pw=password,
+            user_pw="" if owner_only else password,
             owner_pw=password + "-owner",
+            permissions=pymupdf.PDF_PERM_ACCESSIBILITY if owner_only else -1,
         )
     return doc.tobytes(**kw)
+
+
+def hostile_pdf_bytes() -> bytes:
+    """Every place a PDF carries a name that a tool may show, set to XSS."""
+    doc = pymupdf.open()
+    ocg = doc.add_ocg(XSS, on=True)
+    for i in range(2):
+        page = doc.new_page()
+        page.insert_text((72, 72), f"ChamPDF smoke page {i + 1}", fontsize=18)
+        page.insert_text((72, 110), "Layered text", oc=ocg)
+    w = pymupdf.Widget()
+    w.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    w.field_name, w.rect = XSS, pymupdf.Rect(72, 200, 272, 230)
+    doc[0].add_widget(w)
+    doc.embfile_add(XSS, b"attachment", filename=XSS)
+    doc.set_toc([[1, XSS, 1]])
+    doc.set_metadata({"title": XSS, "author": XSS, "subject": XSS})
+    return doc.tobytes()
 
 
 def image_bytes(fmt: str) -> bytes:
@@ -279,6 +319,8 @@ def cases_for(ext: str):
         cases = {"valid": VALID[ext](), **cases}
     if ext == ".pdf":
         cases["password"] = pdf_bytes(2, password="smoke")
+        cases["owner"] = pdf_bytes(2, password="smoke", owner_only=True)
+        cases["hostile"] = hostile_pdf_bytes()
         cases["large"] = pdf_bytes(300)
     return cases
 
@@ -301,12 +343,11 @@ def run_case(browser, name: str, path: Path, timeout_s: int) -> dict:
     errors: list[str] = []
     page.on("pageerror", lambda e: errors.append(str(e)[:160]))
     downloads: list[str] = []
-    pdf_downloads: list = []
+    saved: list = []
 
     def on_download(d):
         downloads.append(d.suggested_filename)
-        if d.suggested_filename.lower().endswith(".pdf"):
-            pdf_downloads.append(d)
+        saved.append(d)
 
     page.on("download", on_download)
     started = time.time()
@@ -351,12 +392,15 @@ def run_case(browser, name: str, path: Path, timeout_s: int) -> dict:
             detail = "stuck on loader: " + (page.locator("#loader-text").first.text_content() or "")
         elif result == "hang" and not clicked:
             result, detail = "no-button", "process button never became usable"
-        if result == "download" and pdf_downloads:
-            out = path.parent / f"out-{name}-{pdf_downloads[0].suggested_filename}"
-            pdf_downloads[0].save_as(out)
-            problem = broken_pdf(out)
+        if result == "download" and saved:
+            out = path.parent / f"out-{name}-{saved[0].suggested_filename}"
+            saved[0].save_as(out)
+            problem = broken_download(out)
             if problem:
                 result, detail = "bad-output", f"{detail}: {problem}"
+        page.wait_for_timeout(300)  # let a payload's onerror fire
+        if page.evaluate("typeof window.__xss !== 'undefined'"):
+            result, detail = "xss", f"payload ran ({detail})"
     except Exception as exc:  # navigation or upload failure
         result, detail = "error", str(exc).splitlines()[0][:160]
     finally:
@@ -367,6 +411,17 @@ def run_case(browser, name: str, path: Path, timeout_s: int) -> dict:
         "seconds": round(time.time() - started, 1),
         "page_errors": errors[:3],
     }
+
+
+def broken_download(path: Path) -> str:
+    """Why a download is not a usable result, or "" when it is."""
+    data = path.read_bytes()
+    if not data:
+        return "download is empty"
+    ext = path.suffix.lower()
+    if ext in MAGIC and not any(data.startswith(m) for m in MAGIC[ext]):
+        return f"download is not a {ext} file (starts {data[:8]!r})"
+    return broken_pdf(path) if ext == ".pdf" else ""
 
 
 def broken_pdf(path: Path) -> str:
@@ -386,15 +441,21 @@ def broken_pdf(path: Path) -> str:
 
 
 def verdict(case: str, r: dict) -> str:
-    if r["result"] in ("hang", "error", "bad-output"):
+    if r["result"] in ("hang", "error", "bad-output", "xss") or r["page_errors"]:
         return "FAIL"
-    if case == "valid":
+    if case in ("valid", "owner", "hostile"):
         if r["result"] == "download":
             return "ok"
-        return "msg"
+        if case == "owner" and "Remove Restrictions" in r["detail"]:
+            return "ok"  # pdf-lib cannot decrypt; it names the tool that can
+        return "FAIL"
     if r["result"] == "no-button" and case in ("empty", "corrupt", "password"):
         # rejected at upload time without a message is still a silent dead end
         return "FAIL"
+    if r["result"] == "alert":
+        msg = r["detail"].split(":", 1)[-1].strip()
+        if not msg or "undefined" in r["detail"] or "[object" in r["detail"]:
+            return "FAIL"
     return "ok"
 
 
@@ -404,11 +465,13 @@ def main() -> int:
     with sync_playwright() as p:
         browser = p.chromium.launch()
         shard_i, shard_n = (int(x) for x in (SHARD or "0/1").split("/"))
+        retries = 0
         for idx, (name, ext) in enumerate(tool_pages()):
             if idx % shard_n != shard_i:
                 continue
             for case, data in cases_for(ext).items():
-                f = tmp / f"{case}-smoke{ext}"
+                # the hostile file name is itself a payload some pages show
+                f = tmp / (f"{XSS}{ext}" if case == "hostile" else f"{case}-smoke{ext}")
                 f.write_bytes(data)
                 limit = TIMEOUT_S.get(case, DEFAULT_TIMEOUT_S)
                 r = run_case(browser, name, f, limit)
@@ -416,6 +479,8 @@ def main() -> int:
                     # shortcut: one retry hides the rare LibreOffice convert
                     # stall (see the report); a hang twice in a row still fails.
                     first = r["detail"]
+                    retries += 1
+                    print(f"RETRY {name} {case}: {first}", flush=True)
                     r = run_case(browser, name, f, limit)
                     r["detail"] = f"{r['detail']} (retried after hang: {first})"
                 r.update(tool=name, case=case, ext=ext, verdict=verdict(case, r))
@@ -431,8 +496,8 @@ def main() -> int:
     fails = [r for r in rows if r["verdict"] == "FAIL"]
     new = [r for r in fails if (r["tool"], r["case"]) not in KNOWN]
     print(f"\n{len(rows)} cases, {len(fails)} FAIL ({len(new)} not in "
-          f"known_failures.txt), {sum(r['verdict'] == 'msg' for r in rows)} msg")
-    return 1 if new else 0
+          f"known_failures.txt), RETRIED {retries} (more than 1 fails the run)")
+    return 1 if new or retries > 1 else 0
 
 
 if __name__ == "__main__":
