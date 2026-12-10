@@ -1,5 +1,5 @@
 import { showAlert } from '../ui.js';
-import { formatBytes, getStandardPageName, convertPoints } from '../utils/helpers.js';
+import { formatBytes, getStandardPageName, convertPoints, lockedOr } from '../utils/helpers.js';
 import { PDFDocument } from 'pdf-lib';
 import { icons, createIcons } from 'lucide';
 import { PageDimensionsState } from '@/types';
@@ -310,7 +310,7 @@ async function handleFileSelect(files: FileList | null) {
                 analyzeAndDisplayDimensions();
             } catch (e) {
                 console.error('Error loading PDF:', e);
-                showAlert('Error', 'Failed to load PDF file.');
+                showAlert('Error', lockedOr(e, 'Failed to load PDF file.'));
             }
         }
     }

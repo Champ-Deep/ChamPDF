@@ -7,3 +7,47 @@ add-attachments hostile  # same: needs a second file to attach
 edit-attachments valid  # needs the person to tick which attachment to remove
 edit-attachments owner  # same: needs an attachment ticked for removal
 edit-attachments hostile  # same: needs an attachment ticked for removal
+add-watermark valid  # needs watermark text typed in; the harness fills no options
+add-watermark hostile  # needs watermark text typed in; the harness fills no options
+alternate-merge valid  # needs at least two PDFs; the harness uploads one
+alternate-merge owner  # needs at least two PDFs; the harness uploads one
+alternate-merge hostile  # needs at least two PDFs; the harness uploads one
+decrypt-pdf valid  # needs the password typed in; the password case covers the refusal
+decrypt-pdf owner  # needs the password typed in; the password case covers the refusal
+decrypt-pdf hostile  # needs the password typed in; the password case covers the refusal
+delete-pages valid  # needs pages picked to delete
+delete-pages owner  # needs pages picked to delete
+delete-pages hostile  # needs pages picked to delete
+digital-sign-pdf valid  # needs a certificate file before the button shows
+digital-sign-pdf owner  # needs a certificate file before the button shows
+digital-sign-pdf hostile  # needs a certificate file before the button shows
+encrypt-pdf valid  # needs a password typed in
+encrypt-pdf owner  # needs a password typed in
+encrypt-pdf hostile  # needs a password typed in
+extract-images valid  # generated PDF has no images, and the tool says so
+extract-images owner  # generated PDF has no images, and the tool says so
+extract-images hostile  # generated PDF has no images, and the tool says so
+extract-pages valid  # needs page numbers typed in
+extract-pages owner  # needs page numbers typed in
+extract-pages hostile  # needs page numbers typed in
+extract-tables valid  # server tool; the smoke runs without the backend (HTTP 501)
+extract-tables owner  # server tool; the smoke runs without the backend (HTTP 501)
+extract-tables hostile  # server tool; the smoke runs without the backend (HTTP 501)
+pdf-to-csv valid  # server tool; the smoke runs without the backend (HTTP 501)
+pdf-to-csv owner  # server tool; the smoke runs without the backend (HTTP 501)
+pdf-to-csv hostile  # server tool; the smoke runs without the backend (HTTP 501)
+pdf-to-excel valid  # server tool; the smoke runs without the backend (HTTP 501)
+pdf-to-excel owner  # server tool; the smoke runs without the backend (HTTP 501)
+pdf-to-excel hostile  # server tool; the smoke runs without the backend (HTTP 501)
+remove-bg valid  # server tool; the smoke runs without the backend (HTTP 501)
+upscale-image valid  # server tool; the smoke runs without the backend (HTTP 501)
+remove-image-watermark valid  # needs a region drawn on the image before the button works
+remove-blank-pages valid  # two steps: Analyze, then Remove; the harness presses only #process-btn
+remove-blank-pages hostile  # two steps: Analyze, then Remove; the harness presses only #process-btn
+remove-watermark valid  # needs a watermark region selected
+remove-watermark hostile  # needs a watermark region selected
+replace-logo valid  # needs a logo region selected
+replace-logo hostile  # needs a logo region selected
+split-pdf valid  # needs a page range typed in
+split-pdf hostile  # needs a page range typed in
+xps-to-pdf valid  # the published mupdf.js build has no XPS reader; the tool says so (decision pending: hide the tool)

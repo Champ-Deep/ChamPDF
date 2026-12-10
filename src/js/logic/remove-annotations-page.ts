@@ -1,4 +1,4 @@
-import { escapeHtml } from '../utils/helpers.js';
+import { escapeHtml, lockedOr } from '../utils/helpers.js';
 import { PDFDocument, PDFName } from 'pdf-lib';
 import { createIcons, icons } from 'lucide';
 
@@ -104,7 +104,7 @@ async function handleFileUpload(file: File) {
         document.getElementById('options-panel')?.classList.remove('hidden');
     } catch (error) {
         console.error(error);
-        showAlert('Error', 'Failed to load PDF file.');
+        showAlert('Error', lockedOr(error, 'Failed to load PDF file.'));
     } finally {
         hideLoader();
     }

@@ -1,5 +1,5 @@
 import { showLoader, hideLoader, showAlert } from '../ui.js';
-import { downloadFile, formatBytes, readFileAsArrayBuffer, getPDFDocument } from '../utils/helpers.js';
+import { downloadFile, formatBytes, readFileAsArrayBuffer, getPDFDocument, lockedOr } from '../utils/helpers.js';
 import { createIcons, icons } from 'lucide';
 import { PDFDocument } from 'pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -140,7 +140,7 @@ async function convert() {
         console.error(e);
         showAlert(
             'Error',
-            'Failed to convert PDF to greyscale. The file might be corrupted.'
+            lockedOr(e, 'Failed to convert PDF to greyscale. The file might be corrupted.')
         );
     } finally {
         hideLoader();

@@ -193,7 +193,9 @@ async function handleProcess() {
     if (!response.ok) {
       const err = await response
         .json()
-        .catch(() => ({ detail: 'Unknown error' }));
+        .catch(() => ({
+          detail: `The image server could not upscale this (HTTP ${response.status}).`,
+        }));
       throw new Error(err.detail || `Server error: ${response.status}`);
     }
 

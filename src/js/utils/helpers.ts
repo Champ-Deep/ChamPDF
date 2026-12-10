@@ -476,7 +476,10 @@ export function assertPdfLibUnlocked(doc: { isEncrypted: boolean }): void {
 
 /** The locked-PDF message when that is the cause, otherwise `fallback`. */
 export function lockedOr(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message === LOCKED_PDF_MESSAGE
+  const msg = error instanceof Error ? error.message : '';
+  // pdf-lib's EncryptedPDFError: "Input document to `PDFDocument.load` is encrypted."
+  return msg === LOCKED_PDF_MESSAGE ||
+    /`PDFDocument\.load` is encrypted/.test(msg)
     ? LOCKED_PDF_MESSAGE
     : fallback;
 }
