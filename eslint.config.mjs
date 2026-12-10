@@ -17,6 +17,7 @@ export default [
       'vendor/**',
       'backend/venv/**',
       'backend/.venv/**',
+      'scripts/smoke/out/**',
     ],
   },
   { languageOptions: { globals: { ...globals.browser, ...globals.node } } },

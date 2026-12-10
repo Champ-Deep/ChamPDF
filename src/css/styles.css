@@ -1256,3 +1256,8 @@ select:focus {
     align-items: center;
   }
 }
+
+/* Small gray-500 hints on the dark surfaces measure about 4:1; gray-400 meets 4.5:1. */
+:root:not([data-theme='light']) .text-xs.text-gray-500 {
+  color: #9ca3af;
+}
