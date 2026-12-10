@@ -262,9 +262,7 @@ export class PyMuPDF {
    */
   async pdfToLlamaIndex(
     file: Blob & { name?: string }
-  ): Promise<
-    { text: string; metadata: Record<string, string | number> }[]
-  > {
+  ): Promise<{ text: string; metadata: Record<string, string | number> }[]> {
     const doc = await this.open(file);
     try {
       const total = doc.getPageCount();
