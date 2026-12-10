@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { gzipSync } from 'node:zlib';
-import { fetchRuntimeAsBlobUrl } from '../js/utils/libreoffice-loader';
+import {
+  fetchRuntimeAsBlobUrl,
+  officeContainerProblem,
+} from '../js/utils/libreoffice-loader';
 
 // Issue #16: hosts that serve soffice.*.gz without Content-Encoding hand the
 // runtime gzip bytes. The loader must decompress them itself.
@@ -42,5 +45,21 @@ describe('fetchRuntimeAsBlobUrl', () => {
     await expect(fetchRuntimeAsBlobUrl('/x.gz', 'a/b')).rejects.toThrow(
       'HTTP 404'
     );
+  });
+});
+
+describe('officeContainerProblem', () => {
+  const zip = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2]);
+  const junk = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+
+  it('accepts a ZIP-based file and formats with no signature', () => {
+    expect(officeContainerProblem('a.xlsx', zip)).toBeNull();
+    expect(officeContainerProblem('a.csv', junk)).toBeNull();
+  });
+
+  it('rejects empty, corrupt ZIP-family and corrupt OLE files', () => {
+    expect(officeContainerProblem('a.odt', new Uint8Array())).toMatch(/empty/);
+    expect(officeContainerProblem('a.odp', junk)).toMatch(/not a valid \.odp/);
+    expect(officeContainerProblem('a.xls', junk)).toMatch(/not a valid \.xls/);
   });
 });

@@ -2,6 +2,7 @@ import { tesseractLanguages } from '../config/tesseract-languages.js';
 import { showAlert } from '../ui.js';
 import { downloadFile, formatBytes, getPDFDocument } from '../utils/helpers.js';
 import Tesseract from 'tesseract.js';
+import { withTimeout } from '../utils/with-timeout.js';
 import {
   PDFDocument as PDFLibDocument,
   StandardFonts,
@@ -202,6 +203,9 @@ function selectDefaultLanguage() {
   langList.dispatchEvent(new Event('change'));
 }
 
+const OCR_LOAD_TIMEOUT_MS = 90_000; // engine + language data from the CDN
+const OCR_PAGE_TIMEOUT_MS = 120_000; // one rendered page
+
 async function runOCR() {
   const selectedLangs = Array.from(
     document.querySelectorAll('.lang-checkbox:checked')
@@ -235,16 +239,21 @@ async function runOCR() {
 
   const toolOptions = document.getElementById('tool-options');
   const ocrProgress = document.getElementById('ocr-progress');
+  let worker: Tesseract.Worker | undefined;
 
   if (toolOptions) toolOptions.classList.add('hidden');
   if (ocrProgress) ocrProgress.classList.remove('hidden');
 
   try {
-    const worker = await Tesseract.createWorker(langString, 1, {
-      logger: function (m: { status: string; progress: number }) {
-        updateProgress(m.status, m.progress || 0);
-      },
-    });
+    worker = await withTimeout(
+      Tesseract.createWorker(langString, 1, {
+        logger: function (m: { status: string; progress: number }) {
+          updateProgress(m.status, m.progress || 0);
+        },
+      }),
+      OCR_LOAD_TIMEOUT_MS,
+      'Loading the OCR engine'
+    );
 
     await worker.setParameters({
       tessjs_create_hocr: '1',
@@ -351,10 +360,10 @@ async function runOCR() {
         binarizeCanvas(context);
       }
 
-      const result = await worker.recognize(
-        canvas,
-        {},
-        { text: true, hocr: true }
+      const result = await withTimeout(
+        worker.recognize(canvas, {}, { text: true, hocr: true }),
+        OCR_PAGE_TIMEOUT_MS,
+        `Reading page ${i}`
       );
       const data = result.data;
 
@@ -408,9 +417,13 @@ async function runOCR() {
     if (textOutput) textOutput.value = fullText.trim();
   } catch (e) {
     console.error(e);
+    void worker?.terminate();
+    const timedOut = e instanceof Error && e.message.includes('timed out');
     showAlert(
       'OCR Error',
-      'An error occurred during the OCR process. The worker may have failed to load. Please try again.'
+      timedOut
+        ? `${(e as Error).message}. The OCR engine and language data download from cdn.jsdelivr.net, so check your connection, or try a lower resolution or fewer pages.`
+        : 'An error occurred during the OCR process. The worker may have failed to load. Please try again.'
     );
     if (toolOptions) toolOptions.classList.remove('hidden');
     if (ocrProgress) ocrProgress.classList.add('hidden');

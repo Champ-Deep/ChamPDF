@@ -6,6 +6,7 @@
  */
 
 import { WorkerBrowserConverter } from '@matbee/libreoffice-converter/browser';
+import { withTimeout } from './with-timeout.js';
 
 const LIBREOFFICE_LOCAL_PATH = import.meta.env.BASE_URL + 'libreoffice-wasm/';
 
@@ -23,22 +24,6 @@ let converterInstance: LibreOfficeConverter | null = null;
 const INIT_TIMEOUT_MS = 120_000; // 2 minutes for WASM download + init
 const CONVERT_TIMEOUT_MS = 180_000; // 3 minutes per file conversion
 
-/** Race a promise against a timeout; rejects with a clear message on expiry. */
-function withTimeout<T>(
-  promise: Promise<T>,
-  ms: number,
-  label: string
-): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`${label} timed out after ${ms / 1000}s`)),
-      ms
-    );
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
-
 /**
  * Fetch a pre-gzipped runtime file and return a same-origin blob: URL of the
  * decompressed bytes. The runtime only works if the host sends
@@ -46,6 +31,55 @@ function withTimeout<T>(
  * preview do not, and the WASM init then hangs until the timeout (issue #16).
  * Checking the gzip magic bytes makes it work on any host.
  */
+const ZIP_FORMATS = [
+  'docx',
+  'docm',
+  'dotx',
+  'xlsx',
+  'xlsm',
+  'pptx',
+  'ppsx',
+  'potx',
+  'odt',
+  'ods',
+  'odp',
+  'odg',
+  'ott',
+  'ots',
+  'otp',
+  'pages',
+  'numbers',
+  'key',
+];
+const OLE_FORMATS = ['doc', 'xls', 'ppt', 'pps', 'vsd', 'pub', 'wps', 'msg'];
+
+/**
+ * Returns a readable reason when the bytes cannot be the document format the
+ * extension names (empty file, or not the ZIP or OLE container it needs).
+ * Formats without a fixed signature (csv, txt, wpd, ...) only fail when empty.
+ */
+export function officeContainerProblem(
+  name: string,
+  bytes: Uint8Array
+): string | null {
+  const ext = name.split('.').pop()?.toLowerCase() || '';
+  if (bytes.length === 0) return `${name} is empty.`;
+  const starts = (sig: number[]) => sig.every((b, i) => bytes[i] === b);
+  if (ZIP_FORMATS.includes(ext) && !starts([0x50, 0x4b, 0x03, 0x04])) {
+    return `${name} is not a valid .${ext} file (it is damaged or a different format).`;
+  }
+  if (
+    OLE_FORMATS.includes(ext) &&
+    !starts([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
+  ) {
+    return `${name} is not a valid .${ext} file (it is damaged or a different format).`;
+  }
+  if (ext === 'rtf' && !starts([0x7b, 0x5c, 0x72, 0x74, 0x66])) {
+    return `${name} is not a valid .rtf file.`;
+  }
+  return null;
+}
+
 export async function fetchRuntimeAsBlobUrl(
   url: string,
   type: string
@@ -199,9 +233,13 @@ export class LibreOfficeConverter {
       `[LibreOffice] File type: ${file.type}, Size: ${file.size} bytes`
     );
 
+    const arrayBuffer = await file.arrayBuffer();
+    const uint8Array = new Uint8Array(arrayBuffer);
+    // A broken file can stall LibreOffice until the convert timeout.
+    const invalid = officeContainerProblem(file.name, uint8Array);
+    if (invalid) throw new Error(invalid);
+
     try {
-      const arrayBuffer = await file.arrayBuffer();
-      const uint8Array = new Uint8Array(arrayBuffer);
       console.log(`[LibreOffice] File loaded, ${uint8Array.length} bytes`);
 
       const startTime = Date.now();

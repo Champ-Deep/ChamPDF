@@ -188,6 +188,13 @@ def run_case(browser, name: str, path: Path, timeout_s: int) -> dict:
             if text:
                 result, detail = "alert", text
                 break
+            # tools that show a result panel (OCR) wait for a download click
+            dl = page.locator("button[id^='download']:visible")
+            if clicked and not busy and dl.count() and dl.first.is_enabled():
+                try:
+                    dl.first.click(timeout=3000)
+                except Exception:
+                    pass
             btn = page.locator("#process-btn")
             if not clicked and btn.count() and btn.first.is_visible():
                 if btn.first.is_enabled():
