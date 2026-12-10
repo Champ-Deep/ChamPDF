@@ -5,7 +5,11 @@ generated file and press the button. Each case must end in a download or a
 visible alert within the time limit. A case that ends in neither is a hang or
 a blank result and fails the run.
 
-Cases per tool (generated, no real documents):
+Cases per tool (generated, no real documents). No local generator exists
+for heic (no encoder installed), mobi, pages, doc, xls, ppt, vsd, pub, wps,
+wpd and mp4, so those tools run only the empty and corrupt cases.
+
+Cases per tool:
   valid      small valid file of the type the page accepts
   empty      0-byte file with the right extension
   corrupt    random bytes with the right extension
@@ -87,6 +91,118 @@ def pptx_bytes() -> bytes:
     return buf.getvalue()
 
 
+def zip_bytes(files: dict, first: tuple = ()) -> bytes:
+    """ZIP container; `first` is a stored, uncompressed first entry (ODF, EPUB)."""
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        if first:
+            z.writestr(zipfile.ZipInfo(first[0]), first[1], zipfile.ZIP_STORED)
+        for name, data in files.items():
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+def odf_bytes(kind: str) -> bytes:
+    body = {
+        "text": "<office:text><text:p>ChamPDF smoke</text:p></office:text>",
+        "spreadsheet": "<office:spreadsheet><table:table table:name='S'>"
+        "<table:table-row><table:table-cell office:value-type='string'>"
+        "<text:p>ChamPDF smoke</text:p></table:table-cell></table:table-row>"
+        "</table:table></office:spreadsheet>",
+        "presentation": "<office:presentation><draw:page draw:name='p1'>"
+        "<draw:frame svg:x='2cm' svg:y='2cm' svg:width='10cm' svg:height='2cm'>"
+        "<draw:text-box><text:p>ChamPDF smoke</text:p></draw:text-box>"
+        "</draw:frame></draw:page></office:presentation>",
+        "graphics": "<office:drawing><draw:page draw:name='p1'>"
+        "<draw:rect svg:x='2cm' svg:y='2cm' svg:width='4cm' svg:height='2cm'/>"
+        "</draw:page></office:drawing>",
+    }[kind]
+    ns = " ".join(
+        f'xmlns:{k}="urn:oasis:names:tc:opendocument:xmlns:{v}"'
+        for k, v in [("office", "office:1.0"), ("text", "text:1.0"),
+                     ("table", "table:1.0"), ("draw", "drawing:1.0"),
+                     ("svg", "svg-compatible:1.0")]
+    )
+    mime = f"application/vnd.oasis.opendocument.{kind}"
+    content = (f'<?xml version="1.0" encoding="UTF-8"?><office:document-content '
+               f'{ns} office:version="1.2"><office:body>{body}</office:body>'
+               "</office:document-content>")
+    manifest = (
+        '<?xml version="1.0" encoding="UTF-8"?><manifest:manifest '
+        'xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" '
+        'manifest:version="1.2"><manifest:file-entry manifest:full-path="/" '
+        f'manifest:media-type="{mime}"/><manifest:file-entry '
+        'manifest:full-path="content.xml" manifest:media-type="text/xml"/>'
+        "</manifest:manifest>")
+    return zip_bytes({"content.xml": content, "META-INF/manifest.xml": manifest},
+                     ("mimetype", mime))
+
+
+def epub_bytes() -> bytes:
+    container = ('<?xml version="1.0"?><container version="1.0" xmlns='
+                 '"urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
+                 '<rootfile full-path="book.opf" media-type='
+                 '"application/oebps-package+xml"/></rootfiles></container>')
+    opf = ('<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" '
+           'version="3.0" unique-identifier="id"><metadata xmlns:dc='
+           '"http://purl.org/dc/elements/1.1/"><dc:identifier id="id">smoke'
+           '</dc:identifier><dc:title>ChamPDF smoke</dc:title><dc:language>en'
+           '</dc:language></metadata><manifest><item id="c" href="c.xhtml" '
+           'media-type="application/xhtml+xml"/></manifest><spine>'
+           '<itemref idref="c"/></spine></package>')
+    page = ('<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml">'
+            "<head><title>c</title></head><body><p>ChamPDF smoke</p></body></html>")
+    return zip_bytes({"META-INF/container.xml": container, "book.opf": opf,
+                      "c.xhtml": page}, ("mimetype", "application/epub+zip"))
+
+
+def xps_bytes() -> bytes:
+    ct = ('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/'
+          'package/2006/content-types"><Default Extension="rels" ContentType='
+          '"application/vnd.openxmlformats-package.relationships+xml"/>'
+          '<Default Extension="fdseq" ContentType="application/vnd.ms-package.'
+          'xps-fixeddocumentsequence+xml"/><Default Extension="fdoc" ContentType='
+          '"application/vnd.ms-package.xps-fixeddocument+xml"/><Default '
+          'Extension="fpage" ContentType="application/vnd.ms-package.'
+          'xps-fixedpage+xml"/></Types>')
+    rels = ('<?xml version="1.0"?><Relationships xmlns="http://schemas.'
+            'openxmlformats.org/package/2006/relationships"><Relationship '
+            'Type="http://schemas.microsoft.com/xps/2005/06/fixedrepresentation"'
+            ' Target="/doc.fdseq" Id="R1"/></Relationships>')
+    seq = ('<FixedDocumentSequence xmlns="http://schemas.microsoft.com/xps/2005/'
+           '06"><DocumentReference Source="/doc.fdoc"/></FixedDocumentSequence>')
+    fdoc = ('<FixedDocument xmlns="http://schemas.microsoft.com/xps/2005/06">'
+            '<PageContent Source="/1.fpage"/></FixedDocument>')
+    page = ('<FixedPage xmlns="http://schemas.microsoft.com/xps/2005/06" '
+            'Width="816" Height="1056" xml:lang="en"><Path Fill="#FF2080C0" '
+            'Data="M 96,96 L 400,96 400,300 96,300 Z"/></FixedPage>')
+    return zip_bytes({"[Content_Types].xml": ct, "_rels/.rels": rels,
+                      "doc.fdseq": seq, "doc.fdoc": fdoc, "1.fpage": page})
+
+
+def psd_bytes() -> bytes:
+    import struct
+
+    w, h = 64, 48
+    head = b"8BPS" + struct.pack(">H6xHIIHH", 1, 3, h, w, 8, 3)  # RGB, 8 bit
+    sections = struct.pack(">III", 0, 0, 0)  # colour mode, resources, layers
+    pixels = bytes([40]) * (w * h) + bytes([120]) * (w * h) + bytes([200]) * (w * h)
+    return head + sections + struct.pack(">H", 0) + pixels  # 0 = raw
+
+
+FB2 = (b'<?xml version="1.0" encoding="UTF-8"?><FictionBook xmlns='
+       b'"http://www.gribuser.ru/xml/fictionbook/2.0"><description><title-info>'
+       b"<book-title>ChamPDF smoke</book-title><lang>en</lang></title-info>"
+       b"</description><body><section><p>ChamPDF smoke</p></section></body>"
+       b"</FictionBook>")
+EML = (b"From: Smoke Sender <sender@example.org>\r\nTo: reader@example.org\r\n"
+       b"Subject: ChamPDF smoke\r\nDate: Fri, 11 Dec 2026 10:00:00 +0000\r\n"
+       b"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"
+       b"Hello from a generated email.\r\n")
+
+
 VALID = {
     ".pdf": lambda: pdf_bytes(3),
     ".png": lambda: image_bytes("PNG"),
@@ -102,6 +218,17 @@ VALID = {
     ".json": lambda: b'{"tool": "champdf", "ok": true}',
     ".xml": lambda: b"<?xml version='1.0'?><root><item>champdf</item></root>",
     ".rtf": lambda: b"{\\rtf1\\ansi ChamPDF smoke\\par}",
+    ".odt": lambda: odf_bytes("text"),
+    ".ods": lambda: odf_bytes("spreadsheet"),
+    ".odp": lambda: odf_bytes("presentation"),
+    ".odg": lambda: odf_bytes("graphics"),
+    ".epub": epub_bytes,
+    ".xps": xps_bytes,
+    ".psd": psd_bytes,
+    ".jp2": lambda: image_bytes("JPEG2000"),
+    ".cbz": lambda: zip_bytes({"001.png": image_bytes("PNG")}),
+    ".fb2": lambda: FB2,
+    ".eml": lambda: EML,
     ".svg": lambda: b"<svg xmlns='http://www.w3.org/2000/svg' width='100' height='60'><rect width='100' height='60' fill='teal'/></svg>",
 }
 
@@ -110,9 +237,10 @@ def first_ext(accept: str) -> str:
     accept = accept.lower()
     if "application/pdf" in accept or ".pdf" in accept:
         return ".pdf"
-    exts = re.findall(r"(?:^|[\s,])(\.[a-z0-9]+)", accept)
-    if exts:
-        return ".tiff" if exts[0] == ".tif" else exts[0]
+    exts = [".tiff" if e == ".tif" else e
+            for e in re.findall(r"(?:^|[\s,])(\.[a-z0-9]+)", accept)]
+    if exts:  # the first accepted type we can generate a valid file for
+        return next((e for e in exts if e in VALID), exts[0])
     mimes = {"image/webp": ".webp", "image/jpeg": ".jpg", "image/png": ".png",
              "image/svg": ".svg", "image/bmp": ".bmp", "image/tif": ".tiff",
              "text/plain": ".txt", "application/json": ".json",
