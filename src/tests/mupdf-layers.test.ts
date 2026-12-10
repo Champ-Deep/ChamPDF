@@ -1,0 +1,58 @@
+// @vitest-environment node
+import { describe, it, expect } from 'vitest';
+import { PDFDocument } from 'pdf-lib';
+import * as mupdf from 'mupdf';
+import { PyMuPDF } from '../js/utils/mupdf-engine';
+
+async function blankPdf(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  doc.addPage([200, 200]);
+  return doc.save();
+}
+
+describe('mupdf-engine layers (PDF Layers tool)', () => {
+  it('lists, adds, nests, toggles and deletes layers, and saves them', async () => {
+    const engine = new PyMuPDF();
+    const doc = await engine.open(await blankPdf());
+    expect(doc.getLayerConfig()).toEqual([]);
+
+    const a = doc.addOCG('Alpha');
+    const b = doc.addOCG('Beta');
+    const child = doc.addOCGWithParent('Alpha child', a);
+    doc.setLayerVisibility(b, false);
+
+    let layers = doc.getLayerConfig();
+    expect(layers.map((l) => [l.text, l.on, l.depth])).toEqual([
+      ['Alpha', true, 0],
+      ['Alpha child', true, 1],
+      ['Beta', false, 0],
+    ]);
+    expect(layers.find((l) => l.xref === child)?.parentXref).toBe(a);
+
+    doc.deleteOCG(a);
+    const saved = doc.save();
+
+    // Re-open the saved bytes, with our reader and with mupdf's own one.
+    const again = await engine.open(saved);
+    layers = again.getLayerConfig();
+    expect(layers.map((l) => [l.text, l.on])).toEqual([
+      ['Alpha child', true],
+      ['Beta', false],
+    ]);
+    const raw = mupdf.PDFDocument.openDocument(
+      saved,
+      'application/pdf'
+    ) as mupdf.PDFDocument;
+    const names = Array.from({ length: raw.countLayers() }, (_, i) => [
+      raw.getLayerName(i),
+      raw.isLayerVisible(i),
+    ]);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        ['Alpha child', true],
+        ['Beta', false],
+      ])
+    );
+    expect(names).toHaveLength(2);
+  });
+});

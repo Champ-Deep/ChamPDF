@@ -193,6 +193,171 @@ class MuDocument {
     return this._doc.saveToBuffer(saveOptsToString(options)).asUint8Array();
   }
 
+  // Optional content (layers). mupdf.js only exposes enable/disable by index,
+  // so add, delete and nesting edit /OCProperties directly (PDF 1.7, 8.11.4).
+  // Layers are identified by the xref of their OCG dictionary.
+
+  private ocProperties(create: boolean): any {
+    const root = this._doc.getTrailer().get('Root');
+    let props = root.get('OCProperties');
+    if (props.isNull()) {
+      if (!create) return null;
+      props = this._doc.newDictionary();
+      root.put('OCProperties', props);
+    }
+    if (props.get('OCGs').isNull()) props.put('OCGs', this._doc.newArray());
+    if (props.get('D').isNull()) props.put('D', this._doc.newDictionary());
+    const d = props.get('D');
+    for (const key of ['Order', 'ON', 'OFF'])
+      if (d.get(key).isNull()) d.put(key, this._doc.newArray());
+    return props;
+  }
+
+  /** Copy of `arr` without refs to `xref` (and without arrays left empty). */
+  private withoutRef(arr: any, xref: number): any {
+    const out = this._doc.newArray();
+    arr.forEach((item: any) => {
+      if (item.isArray()) {
+        const sub = this.withoutRef(item, xref);
+        if (sub.length) out.push(sub);
+      } else if (!(item.isIndirect() && item.asIndirect() === xref)) {
+        out.push(item);
+      }
+    });
+    return out;
+  }
+
+  getLayerConfig(): {
+    number: number;
+    xref: number;
+    text: string;
+    on: boolean;
+    locked: boolean;
+    depth: number;
+    parentXref: number;
+    displayOrder: number;
+  }[] {
+    const props = this.ocProperties(false);
+    if (!props) return [];
+    const d = props.get('D');
+    const refs = (arr: any) => {
+      const s = new Set<number>();
+      if (arr.isArray())
+        arr.forEach((o: any) => o.isIndirect() && s.add(o.asIndirect()));
+      return s;
+    };
+    const on = refs(d.get('ON'));
+    const off = refs(d.get('OFF'));
+    const locked = refs(d.get('Locked'));
+    const baseOff = d.get('BaseState').isName()
+      ? d.get('BaseState').asName() === 'OFF'
+      : false;
+    const placed = new Map<number, { depth: number; parent: number }>();
+    const walk = (arr: any, depth: number, parent: number) => {
+      let last = parent;
+      arr.forEach((item: any) => {
+        if (item.isArray()) walk(item, depth + 1, last);
+        else if (item.isIndirect() && !placed.has(item.asIndirect())) {
+          last = item.asIndirect();
+          placed.set(last, { depth, parent });
+        }
+      });
+    };
+    walk(d.get('Order'), 0, 0);
+    const ocgs: number[] = [];
+    props.get('OCGs').forEach((o: any) => {
+      if (o.isIndirect()) ocgs.push(o.asIndirect());
+    });
+    const ordered = [
+      ...[...placed.keys()].filter((x) => ocgs.includes(x)),
+      ...ocgs.filter((x) => !placed.has(x)),
+    ];
+    return ordered.map((xref, i) => {
+      const name = this._doc.newIndirect(xref).resolve().get('Name');
+      return {
+        number: xref,
+        xref,
+        text: name.isString() ? name.asString() : `Layer ${xref}`,
+        on: baseOff ? on.has(xref) : !off.has(xref),
+        locked: locked.has(xref),
+        depth: placed.get(xref)?.depth ?? 0,
+        parentXref: placed.get(xref)?.parent ?? 0,
+        displayOrder: i,
+      };
+    });
+  }
+
+  setLayerVisibility(xref: number, visible: boolean): void {
+    const d = this.ocProperties(true).get('D');
+    d.put('ON', this.withoutRef(d.get('ON'), xref));
+    d.put('OFF', this.withoutRef(d.get('OFF'), xref));
+    d.get(visible ? 'ON' : 'OFF').push(this._doc.newIndirect(xref));
+  }
+
+  addOCG(name: string): number {
+    return this.addOCGWithParent(name, 0);
+  }
+
+  /** New layer, nested under `parentXref` in the viewer's list (0 = top). */
+  addOCGWithParent(name: string, parentXref: number): number {
+    const props = this.ocProperties(true);
+    const ocg = this._doc.newDictionary();
+    ocg.put('Type', this._doc.newName('OCG'));
+    ocg.put('Name', this._doc.newString(name));
+    const ref = this._doc.addObject(ocg);
+    props.get('OCGs').push(ref);
+    const d = props.get('D');
+    d.get('ON').push(ref);
+    if (!parentXref) {
+      d.get('Order').push(ref);
+      return ref.asIndirect();
+    }
+    // Children of a layer are the array right after it in /Order.
+    const insertChild = (arr: any): any => {
+      const out = this._doc.newArray();
+      let done = false;
+      for (let i = 0; i < arr.length; i++) {
+        const item = arr.get(i);
+        if (item.isArray()) {
+          out.push(insertChild(item));
+          continue;
+        }
+        out.push(item);
+        if (!done && item.isIndirect() && item.asIndirect() === parentXref) {
+          done = true;
+          const next = i + 1 < arr.length ? arr.get(i + 1) : null;
+          if (next && next.isArray()) {
+            const kids = insertChild(next);
+            kids.push(ref);
+            out.push(kids);
+            i++;
+          } else {
+            const kids = this._doc.newArray();
+            kids.push(ref);
+            out.push(kids);
+          }
+        }
+      }
+      return out;
+    };
+    d.put('Order', insertChild(d.get('Order')));
+    return ref.asIndirect();
+  }
+
+  /**
+   * Remove a layer from the layer list. Content drawn inside it stays on the
+   * page (it is no longer switchable), matching what viewers do with an OCG
+   * that is not listed.
+   */
+  deleteOCG(xref: number): void {
+    const props = this.ocProperties(false);
+    if (!props) return;
+    props.put('OCGs', this.withoutRef(props.get('OCGs'), xref));
+    const d = props.get('D');
+    for (const key of ['Order', 'ON', 'OFF', 'Locked'])
+      if (d.get(key).isArray()) d.put(key, this.withoutRef(d.get(key), xref));
+  }
+
   close(): void {
     try {
       this._doc.destroy?.();
