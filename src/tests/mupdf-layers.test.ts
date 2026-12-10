@@ -71,3 +71,26 @@ describe('mupdf-engine locked input', () => {
     );
   });
 });
+
+describe('mupdf-engine htmlToPdf (Email to PDF)', () => {
+  it('lays out HTML on the page size and embeds attachments', async () => {
+    const blob = await new PyMuPDF().htmlToPdf(
+      '<p>Hello from a test email</p>',
+      {
+        pageSize: 'letter',
+        attachments: [
+          { filename: 'note.txt', content: new TextEncoder().encode('hi') },
+        ],
+      }
+    );
+    const doc = mupdf.PDFDocument.openDocument(
+      new Uint8Array(await blob.arrayBuffer()),
+      'application/pdf'
+    ) as mupdf.PDFDocument;
+    expect(doc.loadPage(0).getBounds()).toEqual([0, 0, 612, 792]);
+    expect(doc.loadPage(0).toStructuredText().asText()).toContain(
+      'Hello from a test email'
+    );
+    expect(Object.keys(doc.getEmbeddedFiles())).toEqual(['note.txt']);
+  });
+});

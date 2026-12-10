@@ -499,7 +499,31 @@ export class PyMuPDF {
   ): Promise<Blob> {
     const m = await loadMupdf();
     const magic = opts?.filetype || (src as any).name || 'document';
-    const doc = m.Document.openDocument(await toBytes(src), magic);
+    const bytes = await toBytes(src);
+    if (!bytes.length) throw new Error('This file is empty.');
+    // MuPDF reads any bytes as an empty FB2 book and writes a blank page.
+    if (
+      /fb2$/i.test(String(magic)) &&
+      !new TextDecoder()
+        .decode(bytes.subarray(0, 4096))
+        .includes('<FictionBook')
+    ) {
+      throw new Error('This file is not a valid FB2 book.');
+    }
+    let doc;
+    try {
+      doc = m.Document.openDocument(bytes, magic);
+    } catch (e) {
+      // The published mupdf.js build ships without some handlers (XPS).
+      if (/cannot find document handler/.test(String(e))) {
+        const ext = String(magic).split('.').pop()?.toUpperCase();
+        throw new Error(
+          `${ext} files cannot be converted in the browser yet: the PDF engine in this app does not include an ${ext} reader.`,
+          { cause: e }
+        );
+      }
+      throw e;
+    }
     const buf = new m.Buffer();
     const writer = new m.DocumentWriter(buf, 'pdf', '');
     for (let i = 0; i < doc.countPages(); i++) {
@@ -514,6 +538,62 @@ export class PyMuPDF {
     return new Blob([buf.asUint8Array() as BlobPart], {
       type: 'application/pdf',
     });
+  }
+
+  /**
+   * Lay out an HTML string on pages of the given size and write a PDF.
+   * Attachments are embedded as PDF file attachments.
+   */
+  async htmlToPdf(
+    html: string,
+    opts?: {
+      pageSize?: 'a4' | 'letter' | 'legal';
+      margins?: { top: number; right: number; bottom: number; left: number };
+      attachments?: { filename: string; content: Uint8Array }[];
+    }
+  ): Promise<Blob> {
+    const m = await loadMupdf();
+    const [w, h] = { a4: [595, 842], letter: [612, 792], legal: [612, 1008] }[
+      opts?.pageSize ?? 'a4'
+    ];
+    const mg = opts?.margins ?? { top: 50, right: 50, bottom: 50, left: 50 };
+    const page = `<style>@page{margin:${mg.top}pt ${mg.right}pt ${mg.bottom}pt ${mg.left}pt}</style>`;
+    const src = m.Document.openDocument(
+      new TextEncoder().encode(page + html),
+      'text/html'
+    );
+    src.layout(w, h, 11);
+    const buf = new m.Buffer();
+    const writer = new m.DocumentWriter(buf, 'pdf', '');
+    for (let i = 0; i < src.countPages(); i++) {
+      const p = src.loadPage(i);
+      const dev = writer.beginPage(p.getBounds());
+      p.run(dev, m.Matrix.identity);
+      writer.endPage();
+      dev.destroy?.();
+      p.destroy?.();
+    }
+    writer.close();
+    let bytes = buf.asUint8Array();
+    if (opts?.attachments?.length) {
+      const pdf = m.PDFDocument.openDocument(
+        bytes,
+        'application/pdf'
+      ) as InstanceType<Mupdf['PDFDocument']>;
+      const now = new Date();
+      for (const a of opts.attachments) {
+        const spec = pdf.addEmbeddedFile(
+          a.filename,
+          'application/octet-stream',
+          a.content,
+          now,
+          now
+        );
+        pdf.insertEmbeddedFile(a.filename, spec);
+      }
+      bytes = pdf.saveToBuffer('compress').asUint8Array();
+    }
+    return new Blob([bytes as BlobPart], { type: 'application/pdf' });
   }
 
   /**
