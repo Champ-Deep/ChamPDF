@@ -42,6 +42,9 @@ class Sender:
     name: str
     org_id: Optional[str]
     role: str  # member | legal | admin | superadmin
+    # Role from server-set Clerk public_metadata only (never org_role). The
+    # only role that may sign as the organisation (org_sign.py).
+    server_role: str = "member"
 
     @property
     def is_admin(self) -> bool:
@@ -71,6 +74,14 @@ def _role_from_claims(claims: Dict[str, Any]) -> str:
     if isinstance(org_role, str) and org_role.split(":")[-1] == "admin":
         return "admin"
     return "member"
+
+
+def _server_role_from_claims(claims: Dict[str, Any]) -> str:
+    """champdf_sign_role from public_metadata, which only the server or the
+    Clerk dashboard can write. Anything missing or unknown is ``member``."""
+    meta = claims.get("public_metadata")
+    role = meta.get("champdf_sign_role") if isinstance(meta, dict) else None
+    return role if isinstance(role, str) and role in ROLE_RANK else "member"
 
 
 def _name_from_claims(claims: Dict[str, Any], email: Optional[str]) -> str:
@@ -104,6 +115,7 @@ async def require_sender(
                 name=os.environ.get("SIGN_ADMIN_NAME", "").strip() or "ChampPDF Admin",
                 org_id=None,
                 role="admin",
+                server_role="admin",  # holds the server's own secret
             )
         raise HTTPException(status_code=401, detail="Invalid admin token")
 
@@ -140,6 +152,7 @@ async def require_sender(
         name=_name_from_claims(claims, email),
         org_id=_org_from_claims(claims),
         role=_role_from_claims(claims),
+        server_role=_server_role_from_claims(claims),
     )
 
 

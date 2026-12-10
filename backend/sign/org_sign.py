@@ -27,6 +27,7 @@ import base64
 import hashlib
 import json
 import logging
+import math
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -74,7 +75,14 @@ _cache_key: Optional[str] = None
 
 def required_role() -> str:
     role = os.environ.get("CHAMPDF_ORG_SIGN_ROLE", "admin").strip() or "admin"
-    return role if role in ROLE_RANK else "admin"
+    return role if role in ("admin", "superadmin") else "admin"  # never lower
+
+
+def can_org_sign(sender: Sender) -> bool:
+    """Only the server-set role counts: Clerk org_role (from an org the user
+    may have created) never does, and the email domain gate is applied
+    earlier, in require_sender, as an extra condition."""
+    return ROLE_RANK.get(sender.server_role, 0) >= ROLE_RANK[required_role()]
 
 
 def load_identity() -> Optional[OrgIdentity]:
@@ -137,9 +145,9 @@ def status_for(sender: Sender) -> Dict[str, Any]:
     return {
         "configured": ident is not None,
         "error": error,
-        "can_sign": ident is not None and not ident.expired and sender.at_least(role),
+        "can_sign": ident is not None and not ident.expired and can_org_sign(sender),
         "required_role": role,
-        "role": sender.role,
+        "role": sender.server_role,
         "certificate": ident.public() if ident else None,
         "display_name": display_name(ident) if ident else None,
     }
@@ -169,6 +177,8 @@ def parse_placements(raw: str) -> List[Dict[str, float]]:
             p = {k: float(it[k]) for k in ("page", "x", "y", "width", "height")}
         except (KeyError, TypeError, ValueError) as e:
             raise OrgSignError(f"placement {i + 1} needs page, x, y, width and height") from e
+        if not all(math.isfinite(v) for v in p.values()):
+            raise OrgSignError(f"placement {i + 1} has a number that is not finite")
         if p["page"] < 1 or p["width"] < 20 or p["height"] < 10:
             raise OrgSignError(f"placement {i + 1} is too small or on an invalid page")
         out.append(p)
@@ -200,7 +210,7 @@ async def sign_as_org(
         raise OrgSignError("The Champions Group certificate is not configured on this server.", 503)
     if ident.expired:
         raise OrgSignError("The Champions Group certificate has expired. Ask IT to install the renewed one.", 503)
-    if not sender.at_least(required_role()):
+    if not can_org_sign(sender):
         raise OrgSignError(f"Signing as Champions Group requires the {required_role()} role.", 403)
     if not pdf_bytes.startswith(b"%PDF"):
         raise OrgSignError("That file is not a PDF.")

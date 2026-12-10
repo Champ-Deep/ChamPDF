@@ -20,10 +20,16 @@ and the box positions; the server signs with pyHanko and returns the file.
    `configured: true` and the certificate subject and expiry. It never returns
    the key.
 
-3. Give people the role. Roles come from the verified Clerk token:
-   - Clerk organisation role `org:admin` maps to `admin`.
-   - `public_metadata.champdf_sign_role` (or a `champdf_sign_role` session
-     claim) set to `member`, `legal`, `admin` or `superadmin` overrides it.
+3. Give people the role. Only `public_metadata.champdf_sign_role` counts for
+   the organisation signature: set it to `admin` or `superadmin` in the Clerk
+   dashboard (or from the server). Users cannot write public metadata. The
+   Clerk session token template must include
+   `"public_metadata": "{{user.public_metadata}}"`, otherwise nobody can sign.
+   - A Clerk organisation role (`org:admin`) never grants it: anyone can
+     create their own organisation and be its admin.
+   - The email domain list (`SIGN_SENDER_EMAIL_DOMAINS`) still applies on
+     top, it is not a substitute.
+   - `X-Admin-Token` (server to server) may sign.
 
 ## Using it
 

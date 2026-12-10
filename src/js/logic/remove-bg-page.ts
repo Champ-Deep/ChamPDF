@@ -1,6 +1,6 @@
 import { createIcons, icons } from 'lucide';
 import { showAlert } from '../ui.js';
-import { formatBytes, downloadFile } from '../utils/helpers.js';
+import { formatBytes, downloadFile, escapeHtml } from '../utils/helpers.js';
 import { readProcessedMedia } from '../utils/media-response.js';
 import JSZip from 'jszip';
 import {
@@ -124,7 +124,7 @@ function updateFileList() {
                     <div class="flex items-center gap-3 truncate">
                         <i data-lucide="file-image" class="w-5 h-5 text-orange-400 flex-shrink-0"></i>
                         <div class="truncate">
-                            <p class="text-sm font-medium text-white truncate">${file.name}</p>
+                            <p class="text-sm font-medium text-white truncate">${escapeHtml(file.name)}</p>
                             <p class="text-xs text-gray-400">${formatBytes(file.size)}</p>
                         </div>
                     </div>

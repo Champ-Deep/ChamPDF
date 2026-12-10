@@ -265,8 +265,9 @@ async def org_sign_pdf(
     timestamp: bool = Form(False),
     sender: Sender = Depends(require_sender),
 ) -> Response:
-    pdf = await file.read()
-    if len(pdf) > 50 * 1024 * 1024:
+    max_bytes = 50 * 1024 * 1024
+    pdf = await file.read(max_bytes + 1)  # never hold more than the cap
+    if len(pdf) > max_bytes:
         raise HTTPException(status_code=413, detail="File too large (50 MB max)")
     name = file.filename or "document.pdf"
     try:
@@ -275,13 +276,16 @@ async def org_sign_pdf(
         )
     except org_sign.OrgSignError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
+    except Exception:  # keep library internals out of the response
+        logger.exception("org-sign failed")
+        raise HTTPException(status_code=500, detail="Signing failed on the server. Try again or ask IT.")
     base = "".join(c if c.isascii() and c not in '"\\' else "_" for c in name.rsplit(".", 1)[0])
     return _pdf(out, f"{base}_signed.pdf", inline=False)
 
 
 @router.get("/admin/org-sign-log", summary="Who applied the Champions Group signature, and to what (admin)")
 async def org_sign_log(limit: int = 200, sender: Sender = Depends(require_role("admin"))) -> Dict[str, Any]:
-    return {"items": org_sign.recent_log(min(limit, 1000))}
+    return {"items": org_sign.recent_log(max(1, min(limit, 1000)))}
 
 
 @router.get("/admin/summary", summary="Admin dashboard: counts across every document and recipient")

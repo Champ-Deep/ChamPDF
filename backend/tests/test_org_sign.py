@@ -110,7 +110,7 @@ def test_admin_signs_and_existing_signature_survives(client):
     from pdf_signer import sign_pdf
 
     counterparty = asyncio.run(
-        sign_pdf(blank_pdf(), make_p12("Gaurav Kumar", "YuVerse", "cp"), "cp", field_name="Counterparty",
+        sign_pdf(blank_pdf(), make_p12("Alex Example", "Example Counterparty Ltd", "cp"), "cp", field_name="Counterparty",
                  visible=True, page=1, box=(72, 600, 180, 60))
     )
     placements = [{"page": 1, "x": 320, "y": 600, "width": 180, "height": 60},
@@ -165,3 +165,97 @@ def test_bad_placements_are_rejected(client):
         data={"placements": "[]"},
     )
     assert res.status_code == 400
+
+
+def _clerk_as(monkeypatch, claims):
+    """Make every Bearer token verify to `claims` (signature already checked)."""
+    import clerk_auth
+
+    monkeypatch.setenv("CLERK_ISSUER", "https://clerk.example.org")
+    monkeypatch.setenv("SIGN_SENDER_EMAIL_DOMAINS", "example.org")
+    monkeypatch.setattr(clerk_auth, "clerk_configured", lambda: True)
+    monkeypatch.setattr(clerk_auth, "verify_clerk_token", lambda token: dict(claims))
+    return {"Authorization": "Bearer t"}
+
+
+def _status_and_sign(client, headers):
+    status = client.get("/api/sign/org-sign/status", headers=headers)
+    assert status.status_code == 200, status.text
+    signed = client.post(
+        "/api/sign/org-sign",
+        headers=headers,
+        files={"file": ("a.pdf", blank_pdf(1), "application/pdf")},
+        data={"placements": json.dumps([{"page": 1, "x": 72, "y": 600, "width": 180, "height": 60}])},
+    )
+    return status.json()["can_sign"], signed.status_code
+
+
+BASE_CLAIMS = {"sub": "user_1", "email": "pat@example.org", "name": "Pat Example"}
+
+
+def test_admin_of_self_created_org_is_refused(client, monkeypatch):
+    claims = {**BASE_CLAIMS, "org_id": "org_own", "org_role": "org:admin", "o": {"id": "org_own", "rol": "admin"}}
+    can, code = _status_and_sign(client, _clerk_as(monkeypatch, claims))
+    assert (can, code) == (False, 403)
+
+
+def test_forged_client_claims_are_ignored(client, monkeypatch):
+    # unsafe_metadata is writable by the user from the browser
+    claims = {**BASE_CLAIMS, "unsafe_metadata": {"champdf_sign_role": "superadmin"}, "public_metadata": "admin"}
+    can, code = _status_and_sign(client, _clerk_as(monkeypatch, claims))
+    assert (can, code) == (False, 403)
+
+
+def test_server_set_role_may_sign(client, monkeypatch):
+    claims = {**BASE_CLAIMS, "public_metadata": {"champdf_sign_role": "admin"}}
+    can, code = _status_and_sign(client, _clerk_as(monkeypatch, claims))
+    assert (can, code) == (True, 200)
+
+
+def test_server_role_off_the_allowed_domain_is_refused(client, monkeypatch):
+    claims = {**BASE_CLAIMS, "email": "pat@elsewhere.example", "public_metadata": {"champdf_sign_role": "admin"}}
+    res = client.get("/api/sign/org-sign/status", headers=_clerk_as(monkeypatch, claims))
+    assert res.status_code == 403
+
+
+@pytest.mark.parametrize("bad", ["Infinity", "NaN", "-Infinity"])
+def test_non_finite_placements_are_rejected(client, bad):
+    res = client.post(
+        "/api/sign/org-sign",
+        headers=ADMIN,
+        files={"file": ("a.pdf", blank_pdf(1), "application/pdf")},
+        data={"placements": f'[{{"page": 1, "x": {bad}, "y": 600, "width": 180, "height": 60}}]'},
+    )
+    assert res.status_code == 400, res.text
+
+
+def test_page_past_the_end_is_rejected(client):
+    res = client.post(
+        "/api/sign/org-sign",
+        headers=ADMIN,
+        files={"file": ("a.pdf", blank_pdf(1), "application/pdf")},
+        data={"placements": json.dumps([{"page": 5, "x": 72, "y": 600, "width": 180, "height": 60}])},
+    )
+    assert res.status_code == 400 and "out of range" in res.text
+
+
+def test_unexpected_error_is_a_clean_500(client, monkeypatch):
+    from sign import org_sign
+
+    async def boom(*a, **k):
+        raise RuntimeError("secret internals /srv/key.p12")
+
+    monkeypatch.setattr(org_sign, "sign_as_org", boom)
+    res = client.post(
+        "/api/sign/org-sign",
+        headers=ADMIN,
+        files={"file": ("a.pdf", blank_pdf(1), "application/pdf")},
+        data={"placements": json.dumps([{"page": 1, "x": 72, "y": 600, "width": 180, "height": 60}])},
+    )
+    assert res.status_code == 500 and "internals" not in res.text
+
+
+def test_log_limit_is_clamped(client):
+    # earlier tests in this module wrote at least two entries; 0 used to mean "all"
+    items = client.get("/api/sign/admin/org-sign-log?limit=0", headers=ADMIN).json()["items"]
+    assert len(items) == 1
