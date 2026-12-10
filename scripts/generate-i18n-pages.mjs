@@ -13,7 +13,7 @@ const LOCALES_DIR = path.resolve(
   process.env.CHAMPDF_LOCALES_DIR ||
     path.resolve(__dirname, '../public/locales')
 );
-const SITE_URL = process.env.SITE_URL || 'https://champdf.com';
+const SITE_URL = process.env.SITE_URL || 'https://www.champdf.com';
 const BASE_PATH = (process.env.BASE_URL || '/').replace(/\/$/, '');
 
 const languages = fs.readdirSync(LOCALES_DIR).filter((file) => {

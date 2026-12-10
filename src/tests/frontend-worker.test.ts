@@ -14,7 +14,7 @@ describe('frontend worker /api proxy', () => {
       return new Response('ok', { status: 201 });
     });
     const res = await worker.fetch(
-      new Request('https://champdf.com/api/ocr-pdf?x=1', {
+      new Request('https://www.champdf.com/api/ocr-pdf?x=1', {
         method: 'POST',
         body: 'pdf-bytes',
         headers: { 'CF-Connecting-IP': '1.2.3.4' },
@@ -26,7 +26,7 @@ describe('frontend worker /api proxy', () => {
     expect(seen[0].method).toBe('POST');
     expect(await seen[0].text()).toBe('pdf-bytes');
     expect(seen[0].headers.get('X-Forwarded-For')).toBe('1.2.3.4');
-    expect(seen[0].headers.get('X-Forwarded-Host')).toBe('champdf.com');
+    expect(seen[0].headers.get('X-Forwarded-Host')).toBe('www.champdf.com');
     expect(seen[0].headers.get('X-Forwarded-Proto')).toBe('https');
     expect(res.headers.get('Cross-Origin-Embedder-Policy')).toBe(
       'require-corp'
@@ -37,7 +37,7 @@ describe('frontend worker /api proxy', () => {
     vi.stubGlobal('fetch', async () => {
       throw new Error('down');
     });
-    const req = () => new Request('https://champdf.com/api/capabilities');
+    const req = () => new Request('https://www.champdf.com/api/capabilities');
     expect((await worker.fetch(req(), env)).status).toBe(502);
     expect((await worker.fetch(req(), {})).status).toBe(500);
   });
@@ -45,7 +45,7 @@ describe('frontend worker /api proxy', () => {
   it('serves the LibreOffice gzip files from R2 with manual encoding', async () => {
     const WASM = { get: vi.fn(async () => ({ body: 'gz' })) };
     const res = await worker.fetch(
-      new Request('https://champdf.com/libreoffice-wasm/soffice.wasm.gz'),
+      new Request('https://www.champdf.com/libreoffice-wasm/soffice.wasm.gz'),
       { ...env, WASM }
     );
     expect(WASM.get).toHaveBeenCalledWith('soffice.wasm.gz');
@@ -64,7 +64,7 @@ describe('frontend worker /api proxy', () => {
       },
     };
     const res = await worker.fetch(
-      new Request('https://champdf.com/api/capabilities?a=1'),
+      new Request('https://www.champdf.com/api/capabilities?a=1'),
       { API }
     );
     expect(res.status).toBe(200);
@@ -82,7 +82,7 @@ describe('frontend worker /api proxy', () => {
     };
     expect(
       await (
-        await worker.fetch(new Request('https://champdf.com/docs'), {
+        await worker.fetch(new Request('https://www.champdf.com/docs'), {
           API,
           ASSETS,
         })
@@ -90,7 +90,7 @@ describe('frontend worker /api proxy', () => {
     ).toBe('api');
     expect(
       await (
-        await worker.fetch(new Request('https://champdf.com/openapi.json'), {
+        await worker.fetch(new Request('https://www.champdf.com/openapi.json'), {
           API,
           ASSETS,
         })
@@ -98,12 +98,39 @@ describe('frontend worker /api proxy', () => {
     ).toBe('api');
     expect(
       await (
-        await worker.fetch(new Request('https://champdf.com/s/abc123'), {
+        await worker.fetch(new Request('https://www.champdf.com/s/abc123'), {
           API,
           ASSETS,
         })
       ).text()
     ).toBe('/sign-document');
     expect(API.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('redirects the apex to www with a 301, keeping path and query', async () => {
+    const res = await worker.fetch(
+      new Request('https://champdf.com/merge-pdf?x=1'),
+      {}
+    );
+    expect(res.status).toBe(301);
+    expect(res.headers.get('Location')).toBe(
+      'https://www.champdf.com/merge-pdf?x=1'
+    );
+  });
+
+  it('serves /tool.html with 200 from the clean asset path', async () => {
+    const ASSETS = {
+      fetch: vi.fn(async (r: Request) =>
+        new URL(r.url).pathname === '/merge-pdf'
+          ? new Response('page', { status: 200 })
+          : new Response('', { status: 307 })
+      ),
+    };
+    const res = await worker.fetch(
+      new Request('https://www.champdf.com/merge-pdf.html'),
+      { ASSETS }
+    );
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('page');
   });
 });

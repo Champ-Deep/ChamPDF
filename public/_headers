@@ -10,3 +10,7 @@
   Cache-Control: public, max-age=31536000, immutable
 /*.html
   Cache-Control: public, max-age=3600, must-revalidate
+/*.txt
+  Content-Type: text/plain; charset=utf-8
+/*.xml
+  Content-Type: application/xml; charset=utf-8

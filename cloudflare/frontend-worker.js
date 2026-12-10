@@ -1,7 +1,8 @@
 // ChamPDF frontend Worker. Static assets are served by the assets binding;
-// this code only runs for the run_worker_first paths in wrangler.jsonc (/api/*,
-// /docs, /openapi.json, /s/*, the LibreOffice gz files). It replaces
-// nginx.railway.conf.template and vercel.json: same paths, same forwarded headers.
+// this Worker runs first for every request (run_worker_first in wrangler.jsonc):
+// apex to www redirect, /api, /docs, /openapi.json to the backend, /s/<token>
+// to the signing page, LibreOffice gz files from R2, everything else from assets.
+// It replaces nginx.railway.conf.template and vercel.json.
 // shortcut: Host cannot be overridden on a Worker subrequest, so the backend
 // sees its own hostname; the original host is sent in X-Forwarded-Host.
 // Upgrade when: the backend starts routing on the Host header.
@@ -78,9 +79,29 @@ async function serveWasm(request, env, type) {
 const isBackendPath = (p) =>
   p.startsWith('/api/') || p === '/docs' || p === '/openapi.json';
 
+// One public host for search engines: the apex redirects to www, which is
+// what the canonical tags, sitemap and robots.txt name.
+const CANONICAL_HOST = 'www.champdf.com';
+const APEX_HOST = 'champdf.com';
+
+async function serveAsset(request, env, url) {
+  // Internal links use /tool.html while canonical URLs are /tool. Serve the
+  // page at both with 200 instead of the assets layer's 307 hop on every click.
+  if (url.pathname.endsWith('.html') && !url.pathname.endsWith('/index.html')) {
+    const clean = new URL(url.pathname.slice(0, -5) + url.search, url);
+    const res = await env.ASSETS.fetch(new Request(clean, request));
+    if (res.status === 200) return res;
+  }
+  return env.ASSETS.fetch(request);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.hostname === APEX_HOST) {
+      url.hostname = CANONICAL_HOST;
+      return Response.redirect(url.toString(), 301);
+    }
     const wasmType = WASM_TYPES[url.pathname];
     if (wasmType) return serveWasm(request, env, wasmType);
     if (url.pathname.startsWith('/s/') && env.ASSETS) {
@@ -88,8 +109,9 @@ export default {
         new Request(new URL('/sign-document', url), request)
       );
     }
-    if (!isBackendPath(url.pathname) && env.ASSETS)
-      return env.ASSETS.fetch(request);
+    if (!isBackendPath(url.pathname) && env.ASSETS) {
+      return serveAsset(request, env, url);
+    }
     if (!env.API && !env.BACKEND_ORIGIN) {
       return new Response(
         'No backend configured (API binding or BACKEND_ORIGIN)',

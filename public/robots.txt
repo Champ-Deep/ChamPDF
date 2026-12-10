@@ -1,43 +1,24 @@
-# ChamPDF Robots.txt
+# ChamPDF robots.txt
 # https://www.champdf.com
+#
+# Every crawler, Googlebot and Bingbot included, reads this one group.
+# (A crawler that matches its own group ignores the * group, so private paths
+# must not live only under *.)
 
-# Allow all crawlers
 User-agent: *
 Allow: /
-
-# Sitemap location
-Sitemap: https://www.champdf.com/sitemap.xml
-
-# Disallow internal/system paths
+# API and private signing links (capability URLs)
 Disallow: /api/
-# ChampPDF Sign: signing links are private capability URLs
 Disallow: /s/
-Disallow: /sign-document.html
-Disallow: /_next/
-Disallow: /assets/
-Disallow: /src/
+Disallow: /sign-document
+Disallow: /sign-admin
+# Large runtime binaries, not pages
 Disallow: /*.wasm$
 Disallow: /*.wasm.gz$
 Disallow: /*.data.gz$
 Disallow: /*.br$
-
-# Disallow temporary/upload directories
 Disallow: /tmp/
 Disallow: /temp/
 Disallow: /uploads/
 
-# Disallow docs internal files (but allow /docs/ pages)
-Disallow: /docs/assets/
-
-# Crawl delay for polite crawling
-Crawl-delay: 1
-
-# Google-specific
-User-agent: Googlebot
-Allow: /
-Crawl-delay: 0
-
-# Bing-specific  
-User-agent: Bingbot
-Allow: /
-Crawl-delay: 1
+Sitemap: https://www.champdf.com/sitemap.xml

@@ -4,14 +4,14 @@
  *  - flatten categories → a single tool list
  *  - assign a Browse group (adds "Sign & secure" and "Convert" on top of the
  *    documents/images/video pillars)
- *  - assign a privacy class (On our servers / External AI / External GPU)
+ *  - assign a privacy class (In your browser / On our servers / External AI / External GPU)
  *  - mark a small set of popular tools
  */
 
 import { categories, type Tool, type Pillar } from './tools.js';
 
 export type BrowseGroup = 'documents' | 'images' | 'video' | 'sign' | 'convert';
-export type Privacy = 'local' | 'ai' | 'gpu';
+export type Privacy = 'local' | 'server' | 'ai' | 'gpu';
 
 export interface MetaTool extends Tool {
   group: BrowseGroup;
@@ -42,7 +42,16 @@ export const PRIVACY_META: Record<
   Privacy,
   { label: string; icon: string; fg: string; bg: string; bd: string }
 > = {
+  // Runs in the browser: the file never leaves the device.
   local: {
+    label: 'In your browser',
+    icon: 'ph-lock-simple',
+    fg: 'var(--green)',
+    bg: 'var(--green-bg)',
+    bd: 'var(--green-bd)',
+  },
+  // Sent to the ChamPDF backend for processing, nothing third party.
+  server: {
     label: 'On our servers',
     icon: 'ph-hard-drives',
     fg: 'var(--green)',
@@ -100,6 +109,23 @@ function deriveGroup(tool: Tool, categoryName: string): BrowseGroup {
   return tool.pillar as Pillar;
 }
 
+// Pages whose processing calls the ChamPDF backend (/api). Every other tool
+// runs in the browser. Keep in step with src/tests/tool-meta-privacy.test.ts.
+export const SERVER_FILES = new Set([
+  'compliance-sign-pdf.html',
+  'extract-tables.html',
+  'pdf-to-csv.html',
+  'pdf-to-excel.html',
+  'remove-bg.html',
+  'remove-image-watermark.html',
+  'remove-watermark.html',
+  'server-ocr-pdf.html',
+  'sign.html',
+  'upscale-image.html',
+  'verify-pdf-signature.html',
+  'video-downloader.html',
+]);
+
 function derivePrivacy(tool: Tool): Privacy {
   const file = fileOf(tool.href).toLowerCase();
   const name = tool.name.toLowerCase();
@@ -118,6 +144,7 @@ function derivePrivacy(tool: Tool): Privacy {
   ) {
     return 'gpu';
   }
+  if (SERVER_FILES.has(file)) return 'server';
   return 'local';
 }
 
