@@ -88,7 +88,7 @@ describe('mupdf-engine htmlToPdf (Email to PDF)', () => {
       'application/pdf'
     ) as mupdf.PDFDocument;
     expect(doc.loadPage(0).getBounds()).toEqual([0, 0, 612, 792]);
-    expect(doc.loadPage(0).toStructuredText().asText()).toContain(
+    expect(doc.loadPage(0).toStructuredText('').asText()).toContain(
       'Hello from a test email'
     );
     expect(Object.keys(doc.getEmbeddedFiles())).toEqual(['note.txt']);
