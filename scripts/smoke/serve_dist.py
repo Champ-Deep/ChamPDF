@@ -9,10 +9,14 @@ Usage: python scripts/smoke/serve_dist.py [port] [root]
 
 import functools
 import http.server
+import os
 import sys
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 3130
 ROOT = sys.argv[2] if len(sys.argv) > 2 else "dist"
+# NO_GZIP_HEADER=1 behaves like Vercel or Vite: soffice.*.gz without
+# Content-Encoding, so the loader must gunzip the runtime itself (#16).
+GZIP_HEADER = os.environ.get("NO_GZIP_HEADER") != "1"
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -35,7 +39,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        if self.path.split("?")[0].endswith(("soffice.wasm.gz", "soffice.data.gz")):
+        if self.path.split("?")[0].endswith(("soffice.wasm.gz", "soffice.data.gz")) and GZIP_HEADER:
             self.send_header("Content-Encoding", "gzip")
         super().end_headers()
 

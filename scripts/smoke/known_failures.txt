@@ -1,0 +1,2 @@
+# Tool smoke cases that are expected to FAIL, one "tool case" per line, with
+# the reason after a #. tool_smoke.py exits non-zero on any other FAIL.

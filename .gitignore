@@ -66,3 +66,6 @@ backend/outputs/
 !backend/.env.example
 
 backend/data/
+
+# Browser walk screenshots and cached axe-core
+scripts/smoke/out/

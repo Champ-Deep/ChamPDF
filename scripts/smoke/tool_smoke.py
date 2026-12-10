@@ -45,6 +45,12 @@ TIMEOUT_S = {"large": 150}
 DEFAULT_TIMEOUT_S = 60
 NO_BUTTON_S = 12
 SHARD = os.environ.get("SMOKE_SHARD", "")  # "i/n" runs every n-th tool from i
+# "tool case" pairs that are expected to fail, each with its reason.
+KNOWN = {
+    tuple(line.split("#")[0].split()[:2])
+    for line in (Path(__file__).with_name("known_failures.txt")).read_text().splitlines()
+    if line.split("#")[0].strip()
+}
 
 
 def pdf_bytes(pages: int, password: str = "") -> bytes:
@@ -416,9 +422,10 @@ def main() -> int:
     if OUT:
         Path(OUT).write_text(json.dumps(rows, indent=1))
     fails = [r for r in rows if r["verdict"] == "FAIL"]
-    print(f"\n{len(rows)} cases, {len(fails)} FAIL, "
-          f"{sum(r['verdict'] == 'msg' for r in rows)} msg")
-    return 1 if fails else 0
+    new = [r for r in fails if (r["tool"], r["case"]) not in KNOWN]
+    print(f"\n{len(rows)} cases, {len(fails)} FAIL ({len(new)} not in "
+          f"known_failures.txt), {sum(r['verdict'] == 'msg' for r in rows)} msg")
+    return 1 if new else 0
 
 
 if __name__ == "__main__":

@@ -92,3 +92,56 @@ jobs:
         run: |
           python -m coverage run --source=backend/sign -m pytest backend/tests/ -q
           python -m coverage report --include="backend/sign/*"
+  # Every file tool page in a real browser against the production build:
+  # each generated input (valid, empty, corrupt, locked, 300 pages) must end in
+  # a download or a readable message. Known, explained failures are listed in
+  # scripts/smoke/known_failures.txt; anything else fails the job.
+  tool-smoke-build:
+    name: Tool smoke, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          retention-days: 1
+
+  tool-smoke:
+    name: Tool smoke, shard ${{ matrix.shard }} of 4
+    needs: tool-smoke-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          pip install playwright pymupdf pillow python-docx python-pptx
+          python -m playwright install --with-deps chromium
+      - name: Smoke
+        run: |
+          python scripts/smoke/serve_dist.py 3130 dist &
+          sleep 2
+          SMOKE_SHARD=${{ matrix.shard }}/4 python scripts/smoke/tool_smoke.py http://127.0.0.1:3130 smoke-${{ matrix.shard }}.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ matrix.shard }}
+          path: smoke-${{ matrix.shard }}.json
