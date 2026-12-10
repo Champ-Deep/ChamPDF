@@ -1,4 +1,5 @@
 import { categories } from './config/tools.js';
+import { rankTools } from './utils/tool-search.js';
 import { dom, switchView, hideAlert } from './ui.js';
 import { ShortcutsManager } from './logic/shortcuts.js';
 import { createIcons, icons } from 'lucide';
@@ -200,6 +201,11 @@ const init = async () => {
         if (tool.keywords && tool.keywords.length > 0) {
           toolCard.dataset.keywords = tool.keywords.join(',').toLowerCase();
         }
+        toolCard.dataset.searchName = tool.name;
+        toolCard.dataset.searchSubtitle = tool.subtitle;
+        if (tool.searchBoost)
+          toolCard.dataset.searchBoost = String(tool.searchBoost);
+        if (tool.searchHidden) toolCard.dataset.searchHidden = 'true';
 
         const icon = document.createElement('i');
         icon.className = 'w-10 h-10 mb-3 text-orange-400';
@@ -285,42 +291,34 @@ const init = async () => {
         searchResultsContainer.classList.remove('hidden');
 
         const seenToolIds = new Set<string>();
-        const allTools: HTMLElement[] = [];
+        const candidates: HTMLElement[] = [];
 
         categoryGroups.forEach((group) => {
-          const toolCards = Array.from(group.querySelectorAll('.tool-card'));
-
-          toolCards.forEach((card) => {
-            const toolName = (
-              card.querySelector('h3')?.textContent || ''
-            ).toLowerCase();
-            const toolSubtitle = (
-              card.querySelector('p')?.textContent || ''
-            ).toLowerCase();
+          group.querySelectorAll<HTMLElement>('.tool-card').forEach((card) => {
             const toolHref =
-              (card as HTMLAnchorElement).href ||
-              (card as HTMLElement).dataset.toolId ||
-              '';
-
+              (card as HTMLAnchorElement).href || card.dataset.toolId || '';
             const toolId =
-              toolHref.split('/').pop()?.replace('.html', '') || toolName;
-
-            const toolKeywords = (
-              (card as HTMLElement).dataset.keywords || ''
-            ).toLowerCase();
-
-            const isMatch =
-              toolName.includes(searchTerm) ||
-              toolSubtitle.includes(searchTerm) ||
-              toolKeywords.includes(searchTerm);
-            const isDuplicate = seenToolIds.has(toolId);
-
-            if (isMatch && !isDuplicate) {
-              seenToolIds.add(toolId);
-              allTools.push(card.cloneNode(true) as HTMLElement);
-            }
+              toolHref.split('/').pop()?.replace('.html', '') ||
+              card.querySelector('h3')?.textContent ||
+              '';
+            if (seenToolIds.has(toolId)) return;
+            seenToolIds.add(toolId);
+            candidates.push(card);
           });
         });
+
+        const allTools = rankTools(
+          candidates,
+          (card) => ({
+            // Match on both the displayed (possibly translated) and English text.
+            name: `${card.querySelector('h3')?.textContent || ''} ${card.dataset.searchName || ''}`.trim(),
+            subtitle: `${card.querySelector('p')?.textContent || ''} ${card.dataset.searchSubtitle || ''}`,
+            keywords: (card.dataset.keywords || '').split(',').filter(Boolean),
+            boost: Number(card.dataset.searchBoost || 0),
+            hidden: card.dataset.searchHidden === 'true',
+          }),
+          searchTerm
+        ).map((card) => card.cloneNode(true) as HTMLElement);
 
         if (allTools.length === 0) {
           const emptyMsg = document.createElement('p');

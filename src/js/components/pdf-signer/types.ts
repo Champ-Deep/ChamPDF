@@ -10,7 +10,7 @@ export interface TextStyle {
 
 export interface Annotation {
   id: string;
-  type: 'signature' | 'date' | 'text' | 'initials' | 'checkbox';
+  type: 'signature' | 'date' | 'text' | 'initials' | 'checkbox' | 'digital';
   page: number;
   x: number; // percentage from left (0-100)
   y: number; // percentage from top (0-100)
