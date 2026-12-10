@@ -235,6 +235,11 @@ function handleFile(file: File) {
  */
 function setupCanvasPreview(file: File) {
   const img = new Image();
+  img.onerror = () =>
+    showAlert(
+      'Invalid Image',
+      'Could not open this image. It may be empty or damaged.'
+    );
   img.onload = () => {
     // Create main canvas
     const canvas = document.getElementById(
