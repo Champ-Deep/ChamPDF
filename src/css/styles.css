@@ -1243,3 +1243,16 @@ textarea:focus,
 select:focus {
   border-color: var(--ember);
 }
+
+/* Touch screens: shared navigation controls get a 44px tap target (WCAG 2.5.5). */
+@media (pointer: coarse) {
+  nav a,
+  nav button,
+  #back-to-tools,
+  footer a {
+    min-height: 44px;
+    min-width: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+}
