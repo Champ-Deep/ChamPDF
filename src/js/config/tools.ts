@@ -10,6 +10,13 @@ export interface Tool {
   subtitle: string;
   pillar: Pillar;
   keywords?: string[];
+  /** Search ranking boost: the canonical tool for its intent ranks first. */
+  searchBoost?: number;
+  /**
+   * Keep out of hub search unless the query matches the tool's name or one of
+   * its keywords exactly (admin portals, server-only duplicates).
+   */
+  searchHidden?: boolean;
 }
 
 export interface Category {
@@ -825,14 +832,34 @@ export const categories: Category[] = [
         href: B + 'sign-pdf.html',
         name: 'Sign PDF',
         icon: 'ph-pen-nib',
-        subtitle: 'Draw, type, or upload your signature.',
+        subtitle: 'Place your drawn, typed or saved signature on any page.',
+        searchBoost: 30,
+        keywords: [
+          'signature',
+          'e-sign',
+          'handwritten',
+          'initials',
+          'place signature',
+        ],
         pillar: 'documents',
       },
       {
         href: B + 'digital-sign-pdf.html',
         name: 'Digital Signature',
         icon: 'ph-certificate',
-        subtitle: 'Add a cryptographic digital signature.',
+        subtitle:
+          'Sign with a certificate (.pfx, .p12, PEM) or the Champions Group seal.',
+        searchBoost: 20,
+        keywords: [
+          'certificate',
+          'pfx',
+          'p12',
+          'pem',
+          'x509',
+          'dsc',
+          'cryptographic',
+          'pades',
+        ],
         pillar: 'documents',
       },
       {
@@ -840,6 +867,8 @@ export const categories: Category[] = [
         name: 'Validate Signature',
         icon: 'ph-seal-check',
         subtitle: 'Verify digital signatures on a PDF.',
+        searchBoost: 5,
+        keywords: ['verify', 'check signature', 'signature valid'],
         pillar: 'documents',
       },
       {
@@ -848,6 +877,7 @@ export const categories: Category[] = [
         icon: 'ph-certificate',
         subtitle: 'PAdES signature with a trusted RFC-3161 timestamp.',
         pillar: 'documents',
+        searchHidden: true,
         keywords: ['pades', 'pyhanko', 'timestamp', 'tsa', 'long-term', 'ltv'],
       },
       {
@@ -856,12 +886,14 @@ export const categories: Category[] = [
         icon: 'ph-shield-check',
         subtitle: 'Compliance-grade PAdES verification on the server.',
         pillar: 'documents',
+        searchHidden: true,
         keywords: ['pades', 'pyhanko', 'integrity', 'timestamp', 'trust'],
       },
       {
         href: B + 'sign.html',
         name: 'ChampPDF Sign',
         icon: 'ph-signature',
+        searchBoost: 10,
         subtitle:
           'Send an NDA for e-signature: tracked link, email code, sealed PDF with audit trail.',
         pillar: 'documents',
@@ -880,6 +912,7 @@ export const categories: Category[] = [
         href: B + 'sign-admin.html',
         name: 'ChampPDF Sign Admin',
         icon: 'ph-squares-four',
+        searchHidden: true,
         subtitle:
           'Admin portal: every send-out, audit event and signing IP across Champions Group, template access control and resend tracking.',
         pillar: 'documents',
@@ -1032,6 +1065,7 @@ export const categories: Category[] = [
         name: 'Create Signature',
         icon: 'ph-signature',
         subtitle: 'Design a reusable signature image.',
+        searchHidden: true,
         pillar: 'documents',
       },
       {

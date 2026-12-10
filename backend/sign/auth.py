@@ -31,7 +31,7 @@ from typing import Any, Dict, Optional
 
 from fastapi import Header, HTTPException
 
-ROLE_RANK = {"member": 0, "legal": 1, "admin": 2}
+ROLE_RANK = {"member": 0, "legal": 1, "admin": 2, "superadmin": 3}
 DEFAULT_SENDER_DOMAINS = "championsmail.com"
 
 
@@ -41,11 +41,11 @@ class Sender:
     email: Optional[str]
     name: str
     org_id: Optional[str]
-    role: str  # member | legal | admin
+    role: str  # member | legal | admin | superadmin
 
     @property
     def is_admin(self) -> bool:
-        return self.role == "admin"
+        return self.at_least("admin")
 
     def at_least(self, role: str) -> bool:
         return ROLE_RANK.get(self.role, 0) >= ROLE_RANK.get(role, 0)
