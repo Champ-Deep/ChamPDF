@@ -39,6 +39,30 @@ function withTimeout<T>(
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+/**
+ * Fetch a pre-gzipped runtime file and return a same-origin blob: URL of the
+ * decompressed bytes. The runtime only works if the host sends
+ * `Content-Encoding: gzip` for the .gz files (nginx does); Vercel, Vite dev and
+ * preview do not, and the WASM init then hangs until the timeout (issue #16).
+ * Checking the gzip magic bytes makes it work on any host.
+ */
+export async function fetchRuntimeAsBlobUrl(
+  url: string,
+  type: string
+): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Could not download ${url} (HTTP ${res.status})`);
+  }
+  let blob = await res.blob();
+  const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+  if (head[0] === 0x1f && head[1] === 0x8b) {
+    const stream = blob.stream().pipeThrough(new DecompressionStream('gzip'));
+    blob = await new Response(stream).blob();
+  }
+  return URL.createObjectURL(new Blob([blob], { type }));
+}
+
 export class LibreOfficeConverter {
   private converter: WorkerBrowserConverter | null = null;
   private initialized = false;
@@ -93,10 +117,31 @@ export class LibreOfficeConverter {
       rejectOnError = reject;
     });
 
+    progressCallback?.({
+      phase: 'loading',
+      percent: 5,
+      message:
+        'Downloading conversion engine (about 80 MB, first time only)...',
+    });
+    const [sofficeWasm, sofficeData] = await withTimeout(
+      Promise.all([
+        fetchRuntimeAsBlobUrl(
+          `${this.basePath}soffice.wasm.gz`,
+          'application/wasm'
+        ),
+        fetchRuntimeAsBlobUrl(
+          `${this.basePath}soffice.data.gz`,
+          'application/octet-stream'
+        ),
+      ]),
+      INIT_TIMEOUT_MS,
+      'Conversion engine download'
+    );
+
     this.converter = new WorkerBrowserConverter({
       sofficeJs: `${this.basePath}soffice.js`,
-      sofficeWasm: `${this.basePath}soffice.wasm.gz`,
-      sofficeData: `${this.basePath}soffice.data.gz`,
+      sofficeWasm,
+      sofficeData,
       sofficeWorkerJs: `${this.basePath}soffice.worker.js`,
       browserWorkerJs: `${this.basePath}browser.worker.global.js`,
       verbose: false,
