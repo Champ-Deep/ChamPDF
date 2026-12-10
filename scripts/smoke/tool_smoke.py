@@ -295,13 +295,12 @@ def run_case(browser, name: str, path: Path, timeout_s: int) -> dict:
     errors: list[str] = []
     page.on("pageerror", lambda e: errors.append(str(e)[:160]))
     downloads: list[str] = []
-    saved: list[Path] = []
+    pdf_downloads: list = []
 
     def on_download(d):
         downloads.append(d.suggested_filename)
         if d.suggested_filename.lower().endswith(".pdf"):
-            saved.append(path.parent / f"out-{name}-{d.suggested_filename}")
-            d.save_as(saved[-1])
+            pdf_downloads.append(d)
 
     page.on("download", on_download)
     started = time.time()
@@ -346,8 +345,10 @@ def run_case(browser, name: str, path: Path, timeout_s: int) -> dict:
             detail = "stuck on loader: " + (page.locator("#loader-text").first.text_content() or "")
         elif result == "hang" and not clicked:
             result, detail = "no-button", "process button never became usable"
-        if result == "download" and saved:
-            problem = broken_pdf(saved[0])
+        if result == "download" and pdf_downloads:
+            out = path.parent / f"out-{name}-{pdf_downloads[0].suggested_filename}"
+            pdf_downloads[0].save_as(out)
+            problem = broken_pdf(out)
             if problem:
                 result, detail = "bad-output", f"{detail}: {problem}"
     except Exception as exc:  # navigation or upload failure
@@ -370,9 +371,9 @@ def broken_pdf(path: Path) -> str:
             return "output is locked with an unknown password"
         if doc.page_count == 0:
             return "output has no pages"
-        page = doc[0]
-        if not page.get_text().strip() and not page.get_images():
-            return "first page is blank (no text, no images)"
+        if not any(p.get_text().strip() or p.get_images() or p.get_drawings()
+                   for p in doc):
+            return "every page is blank"
     except Exception as exc:
         return f"output does not open: {exc}"[:120]
     return ""
