@@ -138,9 +138,7 @@ export async function convertToPdfA(
     );
   } catch (e) {
     console.error('[Ghostscript] Failed to setup PDF/A assets:', e);
-    throw new Error('Conversion failed: could not create PDF/A definition', {
-      cause: e,
-    });
+    throw new Error('Conversion failed: could not create PDF/A definition', { cause: e });
   }
 
   const args = [

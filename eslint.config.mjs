@@ -15,6 +15,8 @@ export default [
       '**/.vitepress/cache/**',
       'public/**',
       'vendor/**',
+      'backend/venv/**',
+      'backend/.venv/**',
     ],
   },
   { languageOptions: { globals: { ...globals.browser, ...globals.node } } },
