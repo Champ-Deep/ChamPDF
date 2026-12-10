@@ -60,4 +60,11 @@ export default [
       'no-misleading-character-class': 'warn',
     },
   },
+  {
+    // TypeScript already reports undefined names (tsc --noEmit is a gate);
+    // core no-undef cannot see TS types and globals, so it only adds noise.
+    // https://typescript-eslint.io/troubleshooting/faqs/eslint#i-get-errors-from-the-no-undef-rule-about-global-variables-not-being-defined-even-though-there-are-no-typescript-errors
+    files: ['**/*.ts'],
+    rules: { 'no-undef': 'off' },
+  },
 ];
