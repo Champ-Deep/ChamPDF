@@ -423,7 +423,11 @@ async function runOCR() {
       'OCR Error',
       timedOut
         ? `${(e as Error).message}. The OCR engine and language data download from cdn.jsdelivr.net, so check your connection, or try a lower resolution or fewer pages.`
-        : 'An error occurred during the OCR process. The worker may have failed to load. Please try again.'
+        : (e as Error)?.name === 'PasswordException'
+          ? 'This PDF is password-protected. Unlock it first with the Decrypt PDF tool, then try again.'
+          : (e as Error)?.name === 'InvalidPDFException'
+            ? 'This file is empty or not a valid PDF.'
+            : 'An error occurred during the OCR process. The worker may have failed to load. Please try again.'
     );
     if (toolOptions) toolOptions.classList.remove('hidden');
     if (ocrProgress) ocrProgress.classList.add('hidden');

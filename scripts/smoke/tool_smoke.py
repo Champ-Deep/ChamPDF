@@ -167,7 +167,15 @@ def run_case(browser, name: str, path: Path, timeout_s: int) -> dict:
     errors: list[str] = []
     page.on("pageerror", lambda e: errors.append(str(e)[:160]))
     downloads: list[str] = []
-    page.on("download", lambda d: downloads.append(d.suggested_filename))
+    saved: list[Path] = []
+
+    def on_download(d):
+        downloads.append(d.suggested_filename)
+        if d.suggested_filename.lower().endswith(".pdf"):
+            saved.append(path.parent / f"out-{name}-{d.suggested_filename}")
+            d.save_as(saved[-1])
+
+    page.on("download", on_download)
     started = time.time()
     result = "hang"
     detail = ""
@@ -189,7 +197,8 @@ def run_case(browser, name: str, path: Path, timeout_s: int) -> dict:
                 result, detail = "alert", text
                 break
             # tools that show a result panel (OCR) wait for a download click
-            dl = page.locator("button[id^='download']:visible")
+            dl = page.locator(
+                "button[id^='download']:visible, #save-layers-btn:visible")
             if clicked and not busy and dl.count() and dl.first.is_enabled():
                 try:
                     dl.first.click(timeout=3000)
@@ -209,6 +218,10 @@ def run_case(browser, name: str, path: Path, timeout_s: int) -> dict:
             detail = "stuck on loader: " + (page.locator("#loader-text").first.text_content() or "")
         elif result == "hang" and not clicked:
             result, detail = "no-button", "process button never became usable"
+        if result == "download" and saved:
+            problem = broken_pdf(saved[0])
+            if problem:
+                result, detail = "bad-output", f"{detail}: {problem}"
     except Exception as exc:  # navigation or upload failure
         result, detail = "error", str(exc).splitlines()[0][:160]
     finally:
@@ -221,8 +234,24 @@ def run_case(browser, name: str, path: Path, timeout_s: int) -> dict:
     }
 
 
+def broken_pdf(path: Path) -> str:
+    """Why a downloaded PDF is not a usable result, or "" when it is."""
+    try:
+        doc = pymupdf.open(path)
+        if doc.needs_pass and not doc.authenticate("smoke"):
+            return "output is locked with an unknown password"
+        if doc.page_count == 0:
+            return "output has no pages"
+        page = doc[0]
+        if not page.get_text().strip() and not page.get_images():
+            return "first page is blank (no text, no images)"
+    except Exception as exc:
+        return f"output does not open: {exc}"[:120]
+    return ""
+
+
 def verdict(case: str, r: dict) -> str:
-    if r["result"] in ("hang", "error"):
+    if r["result"] in ("hang", "error", "bad-output"):
         return "FAIL"
     if case == "valid":
         if r["result"] == "download":

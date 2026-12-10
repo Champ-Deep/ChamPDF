@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
 import * as mupdf from 'mupdf';
-import { PyMuPDF } from '../js/utils/mupdf-engine';
+import { PyMuPDF, LOCKED_PDF_MESSAGE } from '../js/utils/mupdf-engine';
 
 async function blankPdf(): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
@@ -54,5 +54,20 @@ describe('mupdf-engine layers (PDF Layers tool)', () => {
       ])
     );
     expect(names).toHaveLength(2);
+  });
+});
+
+describe('mupdf-engine locked input', () => {
+  it('refuses a password-protected PDF instead of writing a broken copy', async () => {
+    const raw = mupdf.PDFDocument.openDocument(
+      await blankPdf(),
+      'application/pdf'
+    ) as mupdf.PDFDocument;
+    const locked = raw
+      .saveToBuffer('encrypt=aes-256,user-password=smoke,owner-password=o')
+      .asUint8Array();
+    await expect(new PyMuPDF().open(locked)).rejects.toThrow(
+      LOCKED_PDF_MESSAGE
+    );
   });
 });

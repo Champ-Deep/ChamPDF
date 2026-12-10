@@ -22,6 +22,14 @@ type Mupdf = typeof import('mupdf');
 let _mupdf: Mupdf | null = null;
 let _loading: Promise<Mupdf> | null = null;
 
+export const LOCKED_PDF_MESSAGE =
+  'This PDF is password-protected. Unlock it first with the Decrypt PDF tool, then try again.';
+
+/** Without the password mupdf reads empty text and writes a broken copy. */
+export function assertUnlocked(doc: { needsPassword(): boolean }): void {
+  if (doc.needsPassword()) throw new Error(LOCKED_PDF_MESSAGE);
+}
+
 async function loadMupdf(): Promise<Mupdf> {
   if (_mupdf) return _mupdf;
   if (!_loading) _loading = import('mupdf').then((m) => (_mupdf = m));
@@ -383,6 +391,7 @@ export class PyMuPDF {
       await toBytes(src),
       'application/pdf'
     );
+    assertUnlocked(doc);
     return new MuDocument(m, doc);
   }
 
@@ -475,6 +484,7 @@ export class PyMuPDF {
   async rasterizePdf(file: Blob, opts?: { dpi?: number }): Promise<Blob> {
     const m = await loadMupdf();
     const doc = m.Document.openDocument(await toBytes(file), 'application/pdf');
+    assertUnlocked(doc);
     const bytes = await renderDocToImagePdf(m, doc, opts?.dpi ?? 150);
     return new Blob([bytes as BlobPart], { type: 'application/pdf' });
   }
