@@ -8,6 +8,7 @@ import {
   animateFileRemoved,
 } from '../animations/tool-page-animations.js';
 import { celebrateSuccess } from '../animations/modal-animations.js';
+import { apiFetch } from '../utils/api-fetch.js';
 
 interface ProcessedFile {
   originalFile: File;
@@ -197,7 +198,7 @@ async function handleProcess() {
       formData.append('file', file);
       formData.append('output_format', 'png');
 
-      const response = await fetch(`${API_BASE_URL}/api/remove-background`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/remove-background`, {
         method: 'POST',
         body: formData,
       });

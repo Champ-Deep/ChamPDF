@@ -14,6 +14,7 @@
 import { showAlert } from '../ui.js';
 import { downloadFile, formatBytes } from '../utils/helpers.js';
 import { createIcons, icons } from 'lucide';
+import { apiFetch } from '../utils/api-fetch.js';
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL as string | undefined) || '';
 
@@ -409,7 +410,7 @@ async function handleAutoDetect() {
   try {
     const form = new FormData();
     form.append('file', state.file);
-    const res = await fetch(`${API_BASE_URL}/api/detect-watermark`, {
+    const res = await apiFetch(`${API_BASE_URL}/api/detect-watermark`, {
       method: 'POST',
       body: form,
     });
@@ -557,7 +558,7 @@ async function submitPrompt() {
     form.append('image', state.file);
     form.append('prompt', state.prompt.trim());
 
-    const res = await fetch(`${API_BASE_URL}/api/edit-image`, {
+    const res = await apiFetch(`${API_BASE_URL}/api/edit-image`, {
       method: 'POST',
       body: form,
     });
@@ -590,7 +591,7 @@ async function submitRemove() {
       new File([maskBlob], 'mask.png', { type: 'image/png' })
     );
 
-    const res = await fetch(`${API_BASE_URL}/api/inpaint`, {
+    const res = await apiFetch(`${API_BASE_URL}/api/inpaint`, {
       method: 'POST',
       body: form,
     });

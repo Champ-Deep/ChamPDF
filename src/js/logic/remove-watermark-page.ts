@@ -25,6 +25,7 @@ import {
   repeatingMaskToPixels,
   type WatermarkMask,
 } from './watermark-mask';
+import { apiFetch, API_STATUS_TIMEOUT_MS } from '../utils/api-fetch.js';
 
 // Configure PDF.js worker
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
@@ -123,7 +124,11 @@ function initializePage() {
 
 async function checkServerWatermarks() {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/capabilities`);
+    const res = await apiFetch(
+      `${API_BASE_URL}/api/capabilities`,
+      {},
+      API_STATUS_TIMEOUT_MS
+    );
     if (!res.ok) return;
     const caps = await res.json();
     if (!caps.pdf_watermark_objects) return;
@@ -464,7 +469,7 @@ async function autoDetectWatermarks(useServer = false) {
 
     const apiBaseUrl =
       (import.meta.env.VITE_API_URL as string | undefined) || '';
-    const res = await fetch(`${apiBaseUrl}/api/detect-watermarks`, {
+    const res = await apiFetch(`${apiBaseUrl}/api/detect-watermarks`, {
       method: 'POST',
       body: form,
     });
@@ -578,7 +583,7 @@ async function serverError(res: Response, fallback: string): Promise<string> {
 async function detectOnServer() {
   const form = new FormData();
   form.append('file', pageState.file!);
-  const res = await fetch(`${API_BASE_URL}/api/pdf/detect-watermarks`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/pdf/detect-watermarks`, {
     method: 'POST',
     body: form,
   });
@@ -640,7 +645,7 @@ async function removeOnServer(
         }))
       )
     );
-  const res = await fetch(`${API_BASE_URL}/api/pdf/remove-watermarks`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/pdf/remove-watermarks`, {
     method: 'POST',
     body: form,
   });
@@ -1040,7 +1045,7 @@ async function inpaintWithGemini(
   form.append('image', imageBlob, 'page.png');
   form.append('mask', maskBlob, 'mask.png');
 
-  const res = await fetch(`${API_BASE_URL}/api/inpaint-image`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/inpaint-image`, {
     method: 'POST',
     body: form,
   });

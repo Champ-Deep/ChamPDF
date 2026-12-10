@@ -11,6 +11,7 @@ import {
   clerkEnabled,
   getClerkSessionToken,
 } from '../components/clerk-auth.js';
+import { apiFetch, API_STATUS_TIMEOUT_MS } from './api-fetch.js';
 
 export interface OrgSignStatus {
   configured: boolean;
@@ -53,10 +54,14 @@ export async function getOrgSignStatus(): Promise<OrgSignStatus | null> {
   const headers = await authHeaders();
   if (!headers) return null;
   try {
-    const res = await fetch(`${SIGN_API_BASE}/api/sign/org-sign/status`, {
-      headers,
-      credentials: 'omit',
-    });
+    const res = await apiFetch(
+      `${SIGN_API_BASE}/api/sign/org-sign/status`,
+      {
+        headers,
+        credentials: 'omit',
+      },
+      API_STATUS_TIMEOUT_MS
+    );
     if (!res.ok) return null;
     return (await res.json()) as OrgSignStatus;
   } catch {
@@ -84,7 +89,7 @@ export async function signAsOrg(
   form.append('placements', JSON.stringify(placements));
   if (opts.reason) form.append('reason', opts.reason);
   if (opts.location) form.append('location', opts.location);
-  const res = await fetch(`${SIGN_API_BASE}/api/sign/org-sign`, {
+  const res = await apiFetch(`${SIGN_API_BASE}/api/sign/org-sign`, {
     method: 'POST',
     headers,
     body: form,

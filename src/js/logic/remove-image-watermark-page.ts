@@ -10,6 +10,7 @@
 import { showAlert } from '../ui.js';
 import { downloadFile, formatBytes } from '../utils/helpers.js';
 import { createIcons, icons } from 'lucide';
+import { apiFetch } from '../utils/api-fetch.js';
 
 // API endpoint - empty string makes relative URLs work behind the Nginx proxy.
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
@@ -900,7 +901,7 @@ async function handleAutoDetect() {
   try {
     const formData = new FormData();
     formData.append('file', state.file);
-    const res = await fetch(`${API_BASE_URL}/api/detect-watermark`, {
+    const res = await apiFetch(`${API_BASE_URL}/api/detect-watermark`, {
       method: 'POST',
       body: formData,
     });
@@ -993,7 +994,7 @@ async function runAiRemoval(
     formData.append('file', state.file!);
     formData.append('regions', JSON.stringify(regions));
 
-    const res = await fetch(`${API_BASE_URL}/api/remove-image-watermark`, {
+    const res = await apiFetch(`${API_BASE_URL}/api/remove-image-watermark`, {
       method: 'POST',
       body: formData,
     });

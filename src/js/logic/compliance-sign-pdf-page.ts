@@ -7,6 +7,7 @@
 import { createIcons, icons } from 'lucide';
 import { showAlert } from '../ui.js';
 import { downloadFile, formatBytes } from '../utils/helpers.js';
+import { apiFetch, API_STATUS_TIMEOUT_MS } from '../utils/api-fetch.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
@@ -77,7 +78,11 @@ function wireDrop(zone: HTMLElement | null, onFile: (f: File) => void) {
 
 async function checkCapability() {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/capabilities`);
+    const res = await apiFetch(
+      `${API_BASE_URL}/api/capabilities`,
+      {},
+      API_STATUS_TIMEOUT_MS
+    );
     if (!res.ok) return;
     const caps = await res.json();
     if (!caps.pdf_sign_advanced) {
@@ -172,7 +177,7 @@ async function sign() {
       el<HTMLInputElement>('sign-timestamp')?.checked ? 'true' : 'false'
     );
 
-    const res = await fetch(`${API_BASE_URL}/api/sign-pdf`, {
+    const res = await apiFetch(`${API_BASE_URL}/api/sign-pdf`, {
       method: 'POST',
       body: form,
     });

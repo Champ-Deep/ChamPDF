@@ -9,6 +9,11 @@
 import { createIcons, icons } from 'lucide';
 import { showAlert } from '../ui.js';
 import { formatBytes } from '../utils/helpers.js';
+import {
+  apiFetch,
+  API_STATUS_TIMEOUT_MS,
+  API_VIDEO_TIMEOUT_MS,
+} from '../utils/api-fetch.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
@@ -102,7 +107,11 @@ function initializePage() {
 
 async function checkCapability() {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/capabilities`);
+    const res = await apiFetch(
+      `${API_BASE_URL}/api/capabilities`,
+      {},
+      API_STATUS_TIMEOUT_MS
+    );
     if (!res.ok) return;
     const caps = await res.json();
     if (!caps.video_matte) {
@@ -189,10 +198,14 @@ async function handleProcess() {
     form.append('file', state.file);
     form.append('mode', state.mode);
 
-    const res = await fetch(`${API_BASE_URL}/api/video-matte`, {
-      method: 'POST',
-      body: form,
-    });
+    const res = await apiFetch(
+      `${API_BASE_URL}/api/video-matte`,
+      {
+        method: 'POST',
+        body: form,
+      },
+      API_VIDEO_TIMEOUT_MS
+    );
     clearInterval(interval);
 
     if (!res.ok) {

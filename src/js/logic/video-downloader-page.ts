@@ -6,6 +6,7 @@
 import { createIcons, icons } from 'lucide';
 import { showAlert } from '../ui.js';
 import { downloadFile } from '../utils/helpers.js';
+import { apiFetch, API_VIDEO_TIMEOUT_MS } from '../utils/api-fetch.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
@@ -257,11 +258,15 @@ async function handleDownload() {
       'This can take a minute for longer videos'
     );
 
-    const response = await fetch(`${API_BASE_URL}/api/download-from-url`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url, format: state.format }),
-    });
+    const response = await apiFetch(
+      `${API_BASE_URL}/api/download-from-url`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url, format: state.format }),
+      },
+      API_VIDEO_TIMEOUT_MS
+    );
 
     window.clearInterval(progressInterval);
 
@@ -354,17 +359,21 @@ async function runInsights(url: string) {
         : 'Downloading audio and running Whisper on the server'
     );
 
-    const response = await fetch(`${API_BASE_URL}/api/video-insights`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        url,
-        transcript: !wantAnalyze,
-        summary: wantSummary,
-        multimodal: wantAnalyze,
-        model,
-      }),
-    });
+    const response = await apiFetch(
+      `${API_BASE_URL}/api/video-insights`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url,
+          transcript: !wantAnalyze,
+          summary: wantSummary,
+          multimodal: wantAnalyze,
+          model,
+        }),
+      },
+      API_VIDEO_TIMEOUT_MS
+    );
 
     window.clearInterval(progressInterval);
 
