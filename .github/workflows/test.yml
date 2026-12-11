@@ -138,7 +138,7 @@ jobs:
           python-version: "3.11"
       - name: Install
         run: |
-          pip install playwright pymupdf pillow python-docx python-pptx
+          pip install playwright pymupdf pillow python-docx python-pptx cryptography
           python -m playwright install --with-deps chromium
       - name: Smoke
         run: |
