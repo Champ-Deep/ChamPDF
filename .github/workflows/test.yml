@@ -43,6 +43,11 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
+      - name: Typecheck mcp and cloudflare/containers (own tsconfigs)
+        run: |
+          (cd mcp && npm ci --no-audit --no-fund && npx tsc --noEmit -p .)
+          (cd cloudflare/containers && npm ci --no-audit --no-fund && npx tsc --noEmit -p .)
+
       - name: Test
         run: npx vitest run
 
