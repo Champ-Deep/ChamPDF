@@ -150,3 +150,46 @@ jobs:
         with:
           name: smoke-${{ matrix.shard }}
           path: smoke-${{ matrix.shard }}.json
+
+  # The same smoke with the backend up, for the tools that call /api/. No
+  # secrets: the table tools and remove-bg run locally on the runner (rembg
+  # downloads its public model on first use). upscale-image and
+  # remove-image-watermark pass locally too (43 s and 30 s on an M-series Mac)
+  # but would sit at the 60 s smoke limit on a CI runner, so they are left out.
+  tool-smoke-server:
+    name: Tool smoke, server tools
+    needs: tool-smoke-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install "setuptools<81" wheel
+          pip install --no-build-isolation -r backend/requirements.txt
+          pip install playwright cryptography
+          python -m playwright install --with-deps chromium
+      - name: Smoke
+        run: |
+          mkdir -p "$RUNNER_TEMP/champdf"
+          (cd backend && CHAMPDF_DB_PATH="$RUNNER_TEMP/champdf/champdf.db" CHAMPDF_SIGN_DATA_DIR="$RUNNER_TEMP/champdf" python -m uvicorn main:app --host 127.0.0.1 --port 3131 &)
+          SMOKE_API_URL=http://127.0.0.1:3131 python scripts/smoke/serve_dist.py 3130 dist &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:3130/api/capabilities >/dev/null && break; sleep 2; done
+          SMOKE_BACKEND=1 python scripts/smoke/tool_smoke.py http://127.0.0.1:3130 smoke-server.json '^(extract-tables|pdf-to-csv|pdf-to-excel|remove-bg)$'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-server
+          path: smoke-server.json

@@ -29,7 +29,9 @@ once; the retries are counted and more than one per run (shard) fails it.
 
 Needs a built dist/ served by scripts/smoke/serve_dist.py.
 Usage: python scripts/smoke/tool_smoke.py [base_url] [out.json] [page-filter]
-Set SMOKE_SHARD=0/2 and 1/2 to split the run across two processes.
+Set SMOKE_SHARD=0/2 and 1/2 to split the run across two processes. With the
+backend up (serve_dist.py with SMOKE_API_URL), set SMOKE_BACKEND=1 so the
+"server tool" entries in known_failures.txt no longer excuse a failure.
 """
 
 import io
@@ -54,10 +56,12 @@ DEFAULT_TIMEOUT_S = 60
 NO_BUTTON_S = 12
 SHARD = os.environ.get("SMOKE_SHARD", "")  # "i/n" runs every n-th tool from i
 # "tool case" pairs that are expected to fail, each with its reason.
+# SMOKE_BACKEND=1 (backend up) stops excusing the "server tool" entries.
 KNOWN = {
     tuple(line.split("#")[0].split()[:2])
     for line in (Path(__file__).with_name("known_failures.txt")).read_text().splitlines()
-    if line.split("#")[0].strip()
+    if line.split("#")[0].strip() and not (
+        os.environ.get("SMOKE_BACKEND") == "1" and "# server tool" in line)
 }
 for _line in (Path(__file__).with_name("known_failures.txt")).read_text().splitlines():
     if _line.split("#")[0].strip():
@@ -77,6 +81,16 @@ def decorate(doc, extra: str) -> None:
     """Give a generated PDF what one tool needs to have work to do."""
     if extra == "blank":  # remove-blank-pages needs a blank page to find
         doc.new_page()
+    elif extra == "table":  # the table tools need a ruled table to find
+        page = doc[0]
+        for r in range(4):
+            page.draw_line((72, 300 + r * 24), (372, 300 + r * 24))
+        for c in range(4):
+            page.draw_line((72 + c * 100, 300), (72 + c * 100, 372))
+        for r, row in enumerate([("name", "qty", "city"), ("alpha", "1", "Springfield"),
+                                 ("beta", "2", "Shelbyville")]):
+            for c, cell in enumerate(row):
+                page.insert_text((78 + c * 100, 316 + r * 24), cell, fontsize=10)
     elif extra == "image":  # extract-images needs an image to extract
         doc[0].insert_image(pymupdf.Rect(72, 150, 232, 250), stream=image_bytes("PNG"))
 
@@ -356,7 +370,8 @@ OPTIONS = {
 # Input a tool needs before it has work to do (see decorate); "locked" makes
 # the valid and hostile PDFs need the password "smoke".
 PDF_EXTRA = {"remove-blank-pages": "blank", "extract-images": "image",
-             "decrypt-pdf": "locked"}
+             "decrypt-pdf": "locked", "extract-tables": "table", "pdf-to-csv": "table",
+             "pdf-to-excel": "table"}
 STEP_CASES = ("valid", "owner", "hostile")
 
 
