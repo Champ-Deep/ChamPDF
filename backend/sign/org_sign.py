@@ -258,11 +258,24 @@ async def sign_as_org(
     return data
 
 
+def _tail_lines(path, limit: int) -> List[str]:
+    """The last `limit` lines, reading backwards in blocks, not the whole file."""
+    block, data = 64 * 1024, b""
+    with path.open("rb") as fh:
+        pos = fh.seek(0, os.SEEK_END)
+        while pos > 0 and data.count(b"\n") <= limit:
+            step = min(block, pos)
+            pos -= step
+            fh.seek(pos)
+            data = fh.read(step) + data
+    return data.decode("utf-8", errors="replace").splitlines()[-limit:]
+
+
 def recent_log(limit: int = 200) -> List[Dict[str, Any]]:
     path = data_dir() / "org-sign-log.jsonl"
     if not path.exists():
         return []
-    lines = path.read_text(encoding="utf-8").splitlines()[-limit:]
+    lines = _tail_lines(path, limit)
     out = []
     for line in reversed(lines):
         try:

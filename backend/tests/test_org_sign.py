@@ -259,3 +259,13 @@ def test_log_limit_is_clamped(client):
     # earlier tests in this module wrote at least two entries; 0 used to mean "all"
     items = client.get("/api/sign/admin/org-sign-log?limit=0", headers=ADMIN).json()["items"]
     assert len(items) == 1
+
+
+def test_log_tail_reads_only_the_end(tmp_path):
+    from sign import org_sign
+
+    log = tmp_path / "log.jsonl"
+    log.write_text("".join(json.dumps({"n": i, "pad": "x" * 300}) + "\n" for i in range(1000)))
+    tail = org_sign._tail_lines(log, 3)
+    assert [json.loads(line)["n"] for line in tail] == [997, 998, 999]
+    assert org_sign._tail_lines(log, 5000)[0].startswith('{"n": 0,')  # more than the file holds

@@ -73,13 +73,23 @@ MAGIC = {  # first bytes of each download type we can check cheaply
 }
 
 
-def pdf_bytes(pages: int, password: str = "", owner_only: bool = False) -> bytes:
+def decorate(doc, extra: str) -> None:
+    """Give a generated PDF what one tool needs to have work to do."""
+    if extra == "blank":  # remove-blank-pages needs a blank page to find
+        doc.new_page()
+    elif extra == "image":  # extract-images needs an image to extract
+        doc[0].insert_image(pymupdf.Rect(72, 150, 232, 250), stream=image_bytes("PNG"))
+
+
+def pdf_bytes(pages: int, password: str = "", owner_only: bool = False,
+              extra: str = "") -> bytes:
     doc = pymupdf.open()
     for i in range(pages):
         page = doc.new_page()
         page.insert_text((72, 72), f"ChamPDF smoke page {i + 1}", fontsize=18)
         page.insert_text((72, 110), "The quick brown fox jumps over the lazy dog.")
     doc.embfile_add("note.txt", b"ChamPDF smoke attachment")  # for attachment tools
+    decorate(doc, extra)
     kw = {}
     if password:
         kw = dict(
@@ -91,7 +101,7 @@ def pdf_bytes(pages: int, password: str = "", owner_only: bool = False) -> bytes
     return doc.tobytes(**kw)
 
 
-def hostile_pdf_bytes() -> bytes:
+def hostile_pdf_bytes(extra: str = "", password: str = "") -> bytes:
     """Every place a PDF carries a name that a tool may show, set to XSS."""
     doc = pymupdf.open()
     ocg = doc.add_ocg(XSS, on=True)
@@ -106,6 +116,10 @@ def hostile_pdf_bytes() -> bytes:
     doc.embfile_add(XSS, b"attachment", filename=XSS)
     doc.set_toc([[1, XSS, 1]])
     doc.set_metadata({"title": XSS, "author": XSS, "subject": XSS})
+    decorate(doc, extra)
+    if password:
+        return doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_AES_256,
+                           user_pw=password, owner_pw=password + "-owner")
     return doc.tobytes()
 
 
@@ -313,14 +327,110 @@ def tool_pages():
         yield html.stem, first_ext(acc.group(1) if acc else "")
 
 
-def cases_for(ext: str):
+# What a person fills in before pressing the button, per tool. Steps run
+# after the upload, for the valid, owner and hostile cases only:
+#   fill <selector> [{case: text}] <text> | click <selector> | wait <selector>
+#   gone <selector>   waits until it is hidden
+#   files <selector> <second file: note.txt, cert.p12, or "copy" of the case>
+#   drag <selector>   draws a box over the middle of that canvas
+OPTIONS = {
+    "add-attachments": [("files", "#attachment-files-input", "note.txt")],
+    "edit-attachments": [("click", "button:has-text('Remove All Attachments')")],
+    "add-watermark": [("fill", "#watermark-text", "ChamPDF smoke")],
+    "alternate-merge": [("files", "#file-input", "copy")],
+    # the owner case types the owner password, as its owner would
+    "decrypt-pdf": [("fill", "#password-input", {"owner": "smoke-owner"}, "smoke")],
+    "delete-pages": [("fill", "#pages-to-delete", "1")],
+    "digital-sign-pdf": [("files", "#cert-input", "cert.p12"),
+                         ("fill", "#cert-password", "smoke")],
+    "encrypt-pdf": [("fill", "#user-password-input", "smoke")],
+    "extract-pages": [("fill", "#pages-to-extract", "1")],
+    "split-pdf": [("fill", "#page-range", "1-2")],
+    "remove-blank-pages": [("click", "#detect-btn"),
+                           ("wait", "#blank-pages-preview [data-selected='true']")],
+    "remove-watermark": [("drag", "#region-overlay")],
+    "replace-logo": [("drag", "#pdf-canvas"), ("click", "#use-lakeb2b-logo"),
+                     ("click", "#alert-ok"), ("gone", "#alert-modal")],  # "logo loaded" note
+    "remove-image-watermark": [("drag", "#selection-overlay")],
+}
+# Input a tool needs before it has work to do (see decorate); "locked" makes
+# the valid and hostile PDFs need the password "smoke".
+PDF_EXTRA = {"remove-blank-pages": "blank", "extract-images": "image",
+             "decrypt-pdf": "locked"}
+STEP_CASES = ("valid", "owner", "hostile")
+
+
+def cert_p12() -> bytes:
+    """Self-signed test certificate, password "smoke" (fictional subject)."""
+    import datetime
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.serialization import pkcs12
+    from cryptography.x509.oid import NameOID
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "ChamPDF Smoke"),
+                      x509.NameAttribute(NameOID.EMAIL_ADDRESS, "smoke@example.org")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+            .public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=30))
+            .sign(key, hashes.SHA256()))
+    enc = (serialization.PrivateFormat.PKCS12.encryption_builder()
+           .kdf_rounds(2048).key_cert_algorithm(pkcs12.PBES.PBESv1SHA1And3KeyTripleDESCBC)
+           .hmac_hash(hashes.SHA1()).build(b"smoke"))
+    return pkcs12.serialize_key_and_certificates(b"smoke", key, cert, None, enc)
+
+
+SECOND = {"note.txt": lambda: b"ChamPDF smoke attachment\n", "cert.p12": cert_p12}
+
+
+def run_steps(page, steps, case_file: Path, case: str = "") -> None:
+    for kind, sel, *arg in steps:
+        if isinstance(arg[0] if arg else None, dict):
+            arg = [arg[0].get(case, arg[1])]
+        loc = page.locator(sel).first
+        if kind == "files":
+            if arg[0] == "copy":
+                second = case_file.with_name("second-" + case_file.name)
+                second.write_bytes(case_file.read_bytes())
+                loc.set_input_files([str(case_file), str(second)])
+            else:
+                second = case_file.with_name(arg[0])
+                second.write_bytes(SECOND[arg[0]]())
+                loc.set_input_files(str(second))
+            continue
+        loc.wait_for(state="hidden" if kind == "gone" else "visible", timeout=20_000)
+        if kind == "fill":
+            loc.fill(arg[0])
+        elif kind == "click":
+            loc.click()
+        elif kind == "drag":
+            page.wait_for_timeout(500)  # let the preview finish its first paint
+            loc.evaluate("e => e.scrollIntoView({block: 'start', behavior: 'instant'})")
+            page.wait_for_timeout(300)
+            b = loc.bounding_box()  # mouse moves in viewport pixels: stay in view
+            h = min(b["height"], 400)
+            page.mouse.move(b["x"] + b["width"] * 0.3, b["y"] + h * 0.3)
+            page.mouse.down()
+            page.mouse.move(b["x"] + b["width"] * 0.6, b["y"] + h * 0.7, steps=8)
+            page.mouse.up()
+
+
+def cases_for(ext: str, name: str = ""):
     cases = {"empty": b"", "corrupt": os.urandom(4096)}
+    extra = PDF_EXTRA.get(name, "")
+    pw = "smoke" if extra == "locked" else ""
     if ext in VALID:
-        cases = {"valid": VALID[ext](), **cases}
+        valid = pdf_bytes(3, password=pw, extra=extra) if ext == ".pdf" else VALID[ext]()
+        cases = {"valid": valid, **cases}
     if ext == ".pdf":
         cases["password"] = pdf_bytes(2, password="smoke")
-        cases["owner"] = pdf_bytes(2, password="smoke", owner_only=True)
-        cases["hostile"] = hostile_pdf_bytes()
+        cases["owner"] = pdf_bytes(2, password="smoke", owner_only=True, extra=extra)
+        cases["hostile"] = hostile_pdf_bytes(extra, pw)
         cases["large"] = pdf_bytes(300)
     return cases
 
@@ -337,7 +447,8 @@ def alert_text(page) -> str:
     return ""
 
 
-def run_case(browser, name: str, path: Path, timeout_s: int) -> dict:
+def run_case(browser, name: str, path: Path, timeout_s: int, steps=(),
+             case: str = "") -> dict:
     ctx = browser.new_context(accept_downloads=True)
     page = ctx.new_page()
     errors: list[str] = []
@@ -356,8 +467,14 @@ def run_case(browser, name: str, path: Path, timeout_s: int) -> dict:
     try:
         page.goto(f"{BASE}/{name}.html", wait_until="load", timeout=30_000)
         page.set_input_files("#file-input", str(path))
+        try:
+            run_steps(page, steps, path, case)
+        except Exception as exc:
+            if not alert_text(page):  # a refusal alert is a result; judged below
+                raise RuntimeError(f"option step failed: {exc}") from exc
+        started = time.time()  # the time limits count from the first press
         deadline = started + timeout_s
-        clicked = False
+        clicked = dismissed = False
         while time.time() < deadline:
             busy = page.locator("#loader-modal")
             busy = busy.count() and busy.first.is_visible()
@@ -367,12 +484,21 @@ def run_case(browser, name: str, path: Path, timeout_s: int) -> dict:
                 result, detail = "download", downloads[0]
                 break
             text = alert_text(page)
+            # tools that show a result panel (OCR) wait for a download click
+            dl = page.locator(
+                "button[id^='download']:visible, #save-layers-btn:visible,"
+                " #skip-logo-btn:visible")
+            if text and clicked and not dismissed and dl.count() and dl.first.is_enabled():
+                dismissed = True  # a "done" note over a download button (extract-images)
+                try:
+                    page.locator("#alert-ok").first.click(timeout=3000)
+                    page.locator("#alert-modal").first.wait_for(state="hidden", timeout=3000)
+                    continue
+                except Exception:
+                    pass  # no OK button: judge the alert itself
             if text:
                 result, detail = "alert", text
                 break
-            # tools that show a result panel (OCR) wait for a download click
-            dl = page.locator(
-                "button[id^='download']:visible, #save-layers-btn:visible")
             if clicked and not busy and dl.count() and dl.first.is_enabled():
                 try:
                     dl.first.click(timeout=3000)
@@ -469,19 +595,20 @@ def main() -> int:
         for idx, (name, ext) in enumerate(tool_pages()):
             if idx % shard_n != shard_i:
                 continue
-            for case, data in cases_for(ext).items():
+            for case, data in cases_for(ext, name).items():
                 # the hostile file name is itself a payload some pages show
                 f = tmp / (f"{XSS}{ext}" if case == "hostile" else f"{case}-smoke{ext}")
                 f.write_bytes(data)
                 limit = TIMEOUT_S.get(case, DEFAULT_TIMEOUT_S)
-                r = run_case(browser, name, f, limit)
+                steps = OPTIONS.get(name, ()) if case in STEP_CASES else ()
+                r = run_case(browser, name, f, limit, steps, case)
                 if r["result"] == "hang" and (name, case) not in KNOWN:
                     # shortcut: one retry hides the rare LibreOffice convert
                     # stall (see the report); a hang twice in a row still fails.
                     first = r["detail"]
                     retries += 1
                     print(f"RETRY {name} {case}: {first}", flush=True)
-                    r = run_case(browser, name, f, limit)
+                    r = run_case(browser, name, f, limit, steps, case)
                     r["detail"] = f"{r['detail']} (retried after hang: {first})"
                 r.update(tool=name, case=case, ext=ext, verdict=verdict(case, r))
                 rows.append(r)

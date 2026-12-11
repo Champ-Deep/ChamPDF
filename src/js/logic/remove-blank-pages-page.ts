@@ -114,7 +114,13 @@ async function handleFileUpload(file: File) {
     }
 }
 
-async function isPageBlank(page: any, threshold = 250): Promise<boolean> {
+/** Share of pixels with ink on them, at or below which a page counts as blank. */
+function maxInkShare(sensitivityPercent: number): number {
+    // 100% allows 0.1% ink (a page number or scan specks); a line of text is about 0.5%
+    return (Math.min(100, Math.max(0, sensitivityPercent)) / 100) * 0.001;
+}
+
+async function isPageBlank(page: any, maxInk: number): Promise<boolean> {
     const viewport = page.getViewport({ scale: 0.5 }); // Lower scale for faster processing
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
@@ -125,17 +131,12 @@ async function isPageBlank(page: any, threshold = 250): Promise<boolean> {
 
     await page.render({ canvasContext: ctx, viewport }).promise;
 
-    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const data = imageData.data;
-
-    let totalBrightness = 0;
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    let ink = 0;
     for (let i = 0; i < data.length; i += 4) {
-        const r = data[i], g = data[i + 1], b = data[i + 2];
-        totalBrightness += (r + g + b) / 3;
+        if ((data[i] + data[i + 1] + data[i + 2]) / 3 < 240) ink++;
     }
-
-    const avgBrightness = totalBrightness / (data.length / 4);
-    return avgBrightness > threshold;
+    return ink / (data.length / 4) <= maxInk;
 }
 
 async function generateThumbnail(page: any): Promise<string> {
@@ -156,7 +157,7 @@ async function detectBlankPages() {
 
     const sensitivitySlider = document.getElementById('sensitivity-slider') as HTMLInputElement;
     const sensitivityPercent = parseInt(sensitivitySlider?.value || '80');
-    const threshold = Math.round(255 - (sensitivityPercent * 2.55));
+    const maxInk = maxInkShare(sensitivityPercent);
 
     showLoader('Detecting blank pages...');
     try {
@@ -170,7 +171,7 @@ async function detectBlankPages() {
 
         for (let i = 1; i <= totalPages; i++) {
             const page = await pdfDoc.getPage(i);
-            if (await isPageBlank(page, threshold)) {
+            if (await isPageBlank(page, maxInk)) {
                 pageState.detectedBlankPages.push(i - 1); // 0-indexed
                 const thumbnail = await generateThumbnail(page);
                 pageState.pageThumbnails.set(i - 1, thumbnail);
@@ -260,6 +261,11 @@ async function processRemoveBlankPages() {
 
     if (selectedPages.length === 0) {
         showAlert('Info', 'No pages selected for removal.');
+        return;
+    }
+
+    if (selectedPages.length >= pageState.pdfDoc.getPageCount()) {
+        showAlert('Nothing Left', 'Every page is selected, so the result would be empty. Deselect at least one page, or lower the sensitivity and detect again.');
         return;
     }
 

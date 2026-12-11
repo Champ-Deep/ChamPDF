@@ -38,10 +38,9 @@ async function assertReadablePdf(pdfData: Uint8Array): Promise<void> {
   }
   // Ghostscript reads owner-password-only files itself; refuse only when a
   // user password is needed to open the file at all.
+  const task = getPDFDocument(pdfData.slice());
   try {
-    const task = getPDFDocument(pdfData.slice());
     await task.promise;
-    await task.destroy();
   } catch (e) {
     if ((e as Error)?.name === 'PasswordException') {
       throw new Error(
@@ -49,6 +48,8 @@ async function assertReadablePdf(pdfData: Uint8Array): Promise<void> {
         { cause: e }
       );
     }
+  } finally {
+    await task.destroy(); // also when the open failed: frees the pdf.js worker
   }
 }
 

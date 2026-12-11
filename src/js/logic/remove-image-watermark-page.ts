@@ -1004,7 +1004,9 @@ async function runAiRemoval(
       body: formData,
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: 'Unknown error' }));
+      const err = await res.json().catch(() => ({
+        detail: `The server could not remove the watermark (HTTP ${res.status}).`,
+      }));
       throw new Error(err.detail || `Server error: ${res.status}`);
     }
 

@@ -1,6 +1,6 @@
 import { createIcons, icons } from 'lucide';
 import { showAlert, showLoader, hideLoader } from '../ui.js';
-import { readFileAsArrayBuffer, formatBytes, downloadFile, getPDFDocument, parsePageRanges, lockedOr } from '../utils/helpers.js';
+import { readFileAsArrayBuffer, formatBytes, downloadFile, getPDFDocument, parsePageRanges, lockedOr, assertPdfLibUnlocked } from '../utils/helpers.js';
 import { PDFDocument } from 'pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist';
 import { DeletePagesState } from '@/types';
@@ -71,6 +71,7 @@ async function handleFile(file: File) {
     try {
         const arrayBuffer = await readFileAsArrayBuffer(file);
         deleteState.pdfDoc = await PDFDocument.load(arrayBuffer as ArrayBuffer, { ignoreEncryption: true, throwOnInvalidObject: false });
+        assertPdfLibUnlocked(deleteState.pdfDoc);
         deleteState.pdfJsDoc = await getPDFDocument({ data: (arrayBuffer as ArrayBuffer).slice(0) }).promise;
         deleteState.totalPages = deleteState.pdfDoc.getPageCount();
         deleteState.pagesToDelete = new Set();

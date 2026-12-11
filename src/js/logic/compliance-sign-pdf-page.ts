@@ -182,7 +182,9 @@ async function sign() {
       body: form,
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: 'Unknown error' }));
+      const err = await res.json().catch(() => ({
+        detail: `The server could not sign this PDF (HTTP ${res.status}).`,
+      }));
       throw new Error(err.detail || `Server error: ${res.status}`);
     }
     const blob = await res.blob();
