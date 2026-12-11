@@ -5,6 +5,7 @@
 
 import loadWASM from '@bentopdf/gs-wasm';
 import { getWasmBaseUrl, fetchWasmFile } from '../config/wasm-cdn-config.js';
+import { getPDFDocument } from './helpers.js';
 import { PDFDocument, PDFDict, PDFName, PDFArray } from 'pdf-lib';
 
 interface GhostscriptModule {
@@ -29,11 +30,35 @@ export function getCachedGsModule(): GhostscriptModule | null {
   return cachedGsModule;
 }
 
+/** Ghostscript turns an empty, non-PDF or locked input into a blank PDF. */
+async function assertReadablePdf(pdfData: Uint8Array): Promise<void> {
+  const head = new TextDecoder().decode(pdfData.subarray(0, 1024));
+  if (!head.includes('%PDF')) {
+    throw new Error('This file is empty or not a valid PDF.');
+  }
+  // Ghostscript reads owner-password-only files itself; refuse only when a
+  // user password is needed to open the file at all.
+  const task = getPDFDocument(pdfData.slice());
+  try {
+    await task.promise;
+  } catch (e) {
+    if ((e as Error)?.name === 'PasswordException') {
+      throw new Error(
+        'This PDF needs a password to open. Unlock it first with the Decrypt PDF tool, then try again.',
+        { cause: e }
+      );
+    }
+  } finally {
+    await task.destroy(); // also when the open failed: frees the pdf.js worker
+  }
+}
+
 export async function convertToPdfA(
   pdfData: Uint8Array,
   level: PdfALevel = 'PDF/A-2b',
   onProgress?: (msg: string) => void
 ): Promise<Uint8Array> {
+  await assertReadablePdf(pdfData);
   onProgress?.('Loading Ghostscript...');
 
   let gs: GhostscriptModule;
@@ -138,7 +163,7 @@ export async function convertToPdfA(
     );
   } catch (e) {
     console.error('[Ghostscript] Failed to setup PDF/A assets:', e);
-    throw new Error('Conversion failed: could not create PDF/A definition');
+    throw new Error('Conversion failed: could not create PDF/A definition', { cause: e });
   }
 
   const args = [
@@ -178,7 +203,7 @@ export async function convertToPdfA(
     exitCode = gs.callMain(args);
   } catch (e) {
     console.error('[Ghostscript] Exception:', e);
-    throw new Error(`Ghostscript threw an exception: ${e}`);
+    throw new Error(`Ghostscript threw an exception: ${e}`, { cause: e });
   }
 
   console.log('[Ghostscript] Exit code:', exitCode);
@@ -215,7 +240,7 @@ export async function convertToPdfA(
     output = gs.FS.readFile(outputPath);
   } catch (e) {
     console.error('[Ghostscript] Failed to read output:', e);
-    throw new Error('Ghostscript did not produce output file');
+    throw new Error('Ghostscript did not produce output file', { cause: e });
   }
 
   // Cleanup
@@ -373,6 +398,7 @@ export async function convertFontsToOutlines(
   pdfData: Uint8Array,
   onProgress?: (msg: string) => void
 ): Promise<Uint8Array> {
+  await assertReadablePdf(pdfData);
   onProgress?.('Loading Ghostscript...');
 
   let gs: GhostscriptModule;
@@ -431,7 +457,7 @@ export async function convertFontsToOutlines(
     try {
       gs.FS.unlink(inputPath);
     } catch {}
-    throw new Error(`Ghostscript threw an exception: ${e}`);
+    throw new Error(`Ghostscript threw an exception: ${e}`, { cause: e });
   }
 
   if (exitCode !== 0) {
@@ -448,7 +474,7 @@ export async function convertFontsToOutlines(
   try {
     output = gs.FS.readFile(outputPath);
   } catch (e) {
-    throw new Error('Ghostscript did not produce output file');
+    throw new Error('Ghostscript did not produce output file', { cause: e });
   }
 
   try {

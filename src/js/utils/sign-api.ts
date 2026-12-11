@@ -1,3 +1,4 @@
+import { apiFetch } from './api-fetch.js';
 /**
  * Shared client helpers for ChampPDF Sign (the sender console and the
  * signer page). Thin on purpose: the backend owns every rule.
@@ -91,7 +92,7 @@ export async function signApi<T>(
   const hasBody = opts.body !== undefined;
   let res: Response;
   try {
-    res = await fetch(`${SIGN_API_BASE}${path}`, {
+    res = await apiFetch(`${SIGN_API_BASE}${path}`, {
       method: opts.method || (hasBody ? 'POST' : 'GET'),
       headers: buildHeaders(opts, hasBody),
       body: hasBody ? JSON.stringify(opts.body) : undefined,
@@ -124,7 +125,7 @@ export async function signApiBlob(
   const hasBody = opts.body !== undefined;
   let res: Response;
   try {
-    res = await fetch(`${SIGN_API_BASE}${path}`, {
+    res = await apiFetch(`${SIGN_API_BASE}${path}`, {
       method: opts.method || (hasBody ? 'POST' : 'GET'),
       headers: buildHeaders(opts, hasBody),
       body: hasBody ? JSON.stringify(opts.body) : undefined,

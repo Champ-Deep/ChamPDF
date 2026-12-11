@@ -1,6 +1,6 @@
 import { createIcons, icons } from 'lucide';
 import { showAlert, showLoader, hideLoader } from '../ui.js';
-import { readFileAsArrayBuffer, formatBytes, downloadFile, getPDFDocument } from '../utils/helpers.js';
+import { readFileAsArrayBuffer, formatBytes, downloadFile, getPDFDocument, lockedOr, assertPdfLibUnlocked } from '../utils/helpers.js';
 import { PDFDocument } from 'pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist';
 import Sortable from 'sortablejs';
@@ -77,6 +77,7 @@ async function handleFile(file: File) {
     try {
         const arrayBuffer = await readFileAsArrayBuffer(file);
         organizeState.pdfDoc = await PDFDocument.load(arrayBuffer as ArrayBuffer, { ignoreEncryption: true, throwOnInvalidObject: false });
+        assertPdfLibUnlocked(organizeState.pdfDoc);
         organizeState.pdfJsDoc = await getPDFDocument({ data: (arrayBuffer as ArrayBuffer).slice(0) }).promise;
         organizeState.totalPages = organizeState.pdfDoc.getPageCount();
 
@@ -86,7 +87,7 @@ async function handleFile(file: File) {
     } catch (error) {
         console.error('Error loading PDF:', error);
         hideLoader();
-        showAlert('Error', 'Failed to load PDF file.');
+        showAlert('Error', lockedOr(error, 'Failed to load PDF file.'));
     }
 }
 

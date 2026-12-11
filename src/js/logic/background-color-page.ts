@@ -1,6 +1,6 @@
 import { createIcons, icons } from 'lucide';
 import { showAlert, showLoader, hideLoader } from '../ui.js';
-import { downloadFile, hexToRgb, formatBytes } from '../utils/helpers.js';
+import { downloadFile, hexToRgb, formatBytes, lockedOr } from '../utils/helpers.js';
 import { PDFDocument as PDFLibDocument, rgb } from 'pdf-lib';
 import { BackgroundColorState } from '@/types';
 
@@ -44,7 +44,7 @@ async function handleFiles(files: FileList) {
         pageState.file = file;
         updateFileDisplay();
         document.getElementById('options-panel')?.classList.remove('hidden');
-    } catch (error) { console.error(error); showAlert('Error', 'Failed to load PDF file.'); }
+    } catch (error) { console.error(error); showAlert('Error', lockedOr(error, 'Failed to load PDF file.')); }
     finally { hideLoader(); }
 }
 

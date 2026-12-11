@@ -2,6 +2,7 @@ import { categories, type Pillar } from '../config/tools.js';
 import { createIcons, icons } from 'lucide';
 import '@phosphor-icons/web/regular';
 import { initI18n, applyTranslations, rewriteLinks } from '../i18n/index.js';
+import { rankTools } from '../utils/tool-search.js';
 import { renderToolGrid } from '../utils/render-tool-grid.js';
 import { startBackgroundPreload } from '../utils/wasm-preloader.js';
 import { initSignatureLibraryModal } from '../utils/signature-library-init.js';
@@ -113,28 +114,30 @@ const init = async () => {
         searchResultsContainer.classList.remove('hidden');
 
         const seenIds = new Set<string>();
-        const matched: HTMLElement[] = [];
-
+        const candidates: HTMLElement[] = [];
         categoryGroups.forEach((group) => {
-          group.querySelectorAll('.tool-card').forEach((card) => {
-            const name = (
-              card.querySelector('h3')?.textContent ?? ''
-            ).toLowerCase();
-            const subtitle = (
-              card.querySelector('p')?.textContent ?? ''
-            ).toLowerCase();
+          group.querySelectorAll<HTMLElement>('.tool-card').forEach((card) => {
             const href = (card as HTMLAnchorElement).href ?? '';
-            const id = href.split('/').pop()?.replace('.html', '') ?? name;
-
-            if (
-              (name.includes(searchTerm) || subtitle.includes(searchTerm)) &&
-              !seenIds.has(id)
-            ) {
-              seenIds.add(id);
-              matched.push(card.cloneNode(true) as HTMLElement);
-            }
+            const id =
+              href.split('/').pop()?.replace('.html', '') ||
+              card.querySelector('h3')?.textContent ||
+              '';
+            if (seenIds.has(id)) return;
+            seenIds.add(id);
+            candidates.push(card);
           });
         });
+        const matched = rankTools(
+          candidates,
+          (card) => ({
+            name: `${card.querySelector('h3')?.textContent ?? ''} ${card.dataset.searchName ?? ''}`.trim(),
+            subtitle: `${card.querySelector('p')?.textContent ?? ''} ${card.dataset.searchSubtitle ?? ''}`,
+            keywords: (card.dataset.keywords ?? '').split(',').filter(Boolean),
+            boost: Number(card.dataset.searchBoost ?? 0),
+            hidden: card.dataset.searchHidden === 'true',
+          }),
+          searchTerm
+        ).map((card) => card.cloneNode(true) as HTMLElement);
 
         if (matched.length === 0) {
           const emptyMsg = document.createElement('p');

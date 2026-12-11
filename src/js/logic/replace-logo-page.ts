@@ -1,6 +1,6 @@
 import { createIcons, icons } from 'lucide';
 import { showAlert, showLoader, hideLoader } from '../ui.js';
-import { downloadFile, formatBytes } from '../utils/helpers.js';
+import { downloadFile, formatBytes, lockedOr } from '../utils/helpers.js';
 import { PDFDocument as PDFLibDocument } from 'pdf-lib';
 import { ReplaceLogoState, LogoRegion, LogoReplacementOptions } from '@/types';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -135,7 +135,7 @@ async function handleFiles(files: FileList) {
     await renderPage(1);
   } catch (error) {
     console.error(error);
-    showAlert('Error', 'Failed to load PDF file.');
+    showAlert('Error', lockedOr(error, 'Failed to load PDF file.'));
   } finally {
     hideLoader();
   }

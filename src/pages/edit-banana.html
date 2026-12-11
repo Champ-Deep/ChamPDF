@@ -111,7 +111,7 @@
           ></i>
           <div class="text-sm">
             <p class="text-blue-300 font-medium">Server-Side Processing</p>
-            <p class="text-blue-400/80">
+            <p class="text-blue-400">
               Your image is sent to our backend, processed by Gemini, and the
               result is streamed back. The original and the edit are deleted
               after the response — we don't keep copies.
@@ -138,6 +138,7 @@
           </div>
           <input
             id="file-input"
+            aria-label="Choose files"
             type="file"
             accept="image/png,image/jpeg,image/webp"
             class="hidden"

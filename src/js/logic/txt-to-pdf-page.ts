@@ -119,6 +119,15 @@ async function convert() {
       textContent = textInput.value;
     }
 
+    if (!textContent.trim()) {
+      hideLoader();
+      showAlert(
+        'No Text',
+        'The selected file is empty. Choose a text file with content.'
+      );
+      return;
+    }
+
     showLoader('Creating PDF...');
 
     const pdfBlob = await pymupdf.textToPdf(textContent, {

@@ -162,8 +162,8 @@ def test_invitation_button_and_fallback_link():
 
     link = "https://share.lakeb2b.com/s/abc123"
     email = mailer.invitation_email(
-        to="jane@acme.example", recipient_name="Jane", sender_name="Deep",
-        sender_email="deep@championsmail.com", entity="Champions Superior Capital",
+        to="jane@acme.example", recipient_name="Jane", sender_name="Pat",
+        sender_email="sender@example.org", entity="Champions Superior Capital",
         title="Mutual NDA", link=link, expires_at_text="28 September 2026",
         document_id="d1", recipient_id="r1",
     )
@@ -174,4 +174,4 @@ def test_invitation_button_and_fallback_link():
     assert "If the button does not open" in email.html
     assert link in email.text
     assert email.tags["kind"] == "invitation"
-    assert email.reply_to == "deep@championsmail.com"
+    assert email.reply_to == "sender@example.org"

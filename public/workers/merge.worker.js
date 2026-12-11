@@ -18,6 +18,15 @@ function mergePDFs(files, jobs) {
         for (const file of files) {
             const uint8Array = new Uint8Array(file.data);
             const pdfDoc = coherentpdf.fromMemory(uint8Array, "");
+            // An owner-password-only file opens with an empty user password;
+            // merging it still encrypted gives blank pages.
+            if (coherentpdf.isEncrypted(pdfDoc)) {
+                try {
+                    coherentpdf.decryptPdf(pdfDoc, "");
+                } catch (err) {
+                    throw new Error(file.name + ' is password-protected. Unlock it first with the Decrypt PDF tool, then try again.', { cause: err });
+                }
+            }
             loadedPdfs[file.name] = pdfDoc;
         }
 

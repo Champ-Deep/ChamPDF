@@ -29,7 +29,7 @@ export function getStandardPageName(width: any, height: any) {
 }
 
 export function convertPoints(points: any, unit: any) {
-  let result = 0;
+  let result: number;
   switch (unit) {
     case 'in':
       result = points / 72;
@@ -462,4 +462,24 @@ export function formatRawDate(raw: string): string {
     // Fallback to raw string if parsing fails
   }
   return raw;
+}
+
+// pdf-lib cannot decrypt at all, even a file that opens without a password
+// (owner password only); Remove Restrictions handles both kinds.
+export const LOCKED_PDF_MESSAGE =
+  'This PDF is encrypted. Open it in the Remove Restrictions tool first (enter the password if it asks for one), then try again.';
+
+/** pdf-lib with ignoreEncryption copies still-encrypted streams into a blank or broken file. */
+export function assertPdfLibUnlocked(doc: { isEncrypted: boolean }): void {
+  if (doc.isEncrypted) throw new Error(LOCKED_PDF_MESSAGE);
+}
+
+/** The locked-PDF message when that is the cause, otherwise `fallback`. */
+export function lockedOr(error: unknown, fallback: string): string {
+  const msg = error instanceof Error ? error.message : '';
+  // pdf-lib's EncryptedPDFError: "Input document to `PDFDocument.load` is encrypted."
+  return msg === LOCKED_PDF_MESSAGE ||
+    /`PDFDocument\.load` is encrypted/.test(msg)
+    ? LOCKED_PDF_MESSAGE
+    : fallback;
 }

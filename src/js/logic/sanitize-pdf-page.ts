@@ -1,5 +1,5 @@
 import { showAlert } from '../ui.js';
-import { downloadFile, formatBytes } from '../utils/helpers.js';
+import { downloadFile, formatBytes, lockedOr } from '../utils/helpers.js';
 import { PDFDocument, PDFName } from 'pdf-lib';
 import { icons, createIcons } from 'lucide';
 import { SanitizePdfState } from '@/types';
@@ -136,7 +136,7 @@ async function handleFileSelect(files: FileList | null) {
                 updateUI();
             } catch (e) {
                 console.error('Error loading PDF:', e);
-                showAlert('Error', 'Failed to load PDF file.');
+                showAlert('Error', lockedOr(e, 'Failed to load PDF file.'));
             }
         }
     }

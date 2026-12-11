@@ -19,7 +19,7 @@
   /* Foreground */
   --fg: #fafaf7;
   --fg2: #d1d5db;
-  --fg3: #6b7280;
+  --fg3: #9ca3af; /* gray-400: 4.5:1 on --s1 for small text */
 
   /* Borders */
   --bd1: rgba(255, 255, 255, 0.06);

@@ -3,7 +3,6 @@ import type { IncomingMessage, ServerResponse } from 'http';
 import type { Connect } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
-import { viteStaticCopy } from 'vite-plugin-static-copy';
 import viteCompression from 'vite-plugin-compression';
 import handlebars from 'vite-plugin-handlebars';
 import { resolve } from 'path';
@@ -271,45 +270,10 @@ function getRollupInputs(): Record<string, string> {
 export default defineConfig(() => {
   const USE_CDN = process.env.VITE_USE_CDN === 'true';
 
-  const staticCopyTargets = [
-    {
-      src: 'node_modules/@bentopdf/gs-wasm/assets/*.wasm',
-      dest: 'ghostscript-wasm',
-    },
-    {
-      src: 'node_modules/@bentopdf/gs-wasm/assets/*.js',
-      dest: 'ghostscript-wasm',
-    },
-    {
-      src: 'node_modules/embedpdf-snippet/dist/pdfium.wasm',
-      dest: 'embedpdf',
-    },
-    // LibreOffice WASM runtime (used by Word/PowerPoint/Excel/RTF/ODT/etc.
-    // -to-PDF tools via libreoffice-loader.ts). The loader requests
-    // soffice.wasm.gz and soffice.data.gz directly; viteCompression
-    // produces those .gz files automatically from the .wasm/.data
-    // originals, and nginx serves them with Content-Encoding: gzip.
-    {
-      src: 'node_modules/@matbee/libreoffice-converter/wasm/soffice.wasm',
-      dest: 'libreoffice-wasm',
-    },
-    {
-      src: 'node_modules/@matbee/libreoffice-converter/wasm/soffice.data',
-      dest: 'libreoffice-wasm',
-    },
-    {
-      src: 'node_modules/@matbee/libreoffice-converter/wasm/soffice.js',
-      dest: 'libreoffice-wasm',
-    },
-    {
-      src: 'node_modules/@matbee/libreoffice-converter/wasm/soffice.worker.js',
-      dest: 'libreoffice-wasm',
-    },
-    {
-      src: 'node_modules/@matbee/libreoffice-converter/dist/browser.worker.global.js',
-      dest: 'libreoffice-wasm',
-    },
-  ];
+  // Ghostscript ships from public/ghostscript-wasm/, LibreOffice from
+  // public/libreoffice-wasm/, and pdfium.wasm is bundled by the import in
+  // edit-pdf-page.ts. Copying them from node_modules only produced dead
+  // nested node_modules/ trees in dist, so nothing is copied.
 
   return {
     base: (process.env.BASE_URL || '/').replace(/\/?$/, '/'),
@@ -342,9 +306,6 @@ export default defineConfig(() => {
           global: true,
           process: true,
         },
-      }),
-      viteStaticCopy({
-        targets: staticCopyTargets,
       }),
       viteCompression({
         algorithm: 'brotliCompress',

@@ -1,6 +1,6 @@
 import { createIcons, icons } from 'lucide';
 import { showAlert, showLoader, hideLoader } from '../ui.js';
-import { readFileAsArrayBuffer, formatBytes, downloadFile, getPDFDocument } from '../utils/helpers.js';
+import { readFileAsArrayBuffer, formatBytes, downloadFile, getPDFDocument, lockedOr } from '../utils/helpers.js';
 import {
     signPdf,
     parsePfxFile,
@@ -279,7 +279,15 @@ async function updatePdfDisplay(): Promise<void> {
         }
     } catch (error) {
         console.error('Error loading PDF:', error);
-        metaSpan.textContent = `${formatBytes(state.pdfFile.size)}`;
+        state.pdfFile = null;
+        state.pdfBytes = null;
+        fileDisplayArea.innerHTML = '';
+        hideCertificateSection();
+        updateProcessButton();
+        showAlert(
+            'Invalid PDF',
+            'Could not open this PDF. It may be empty, damaged or password-protected.'
+        );
     }
 }
 
@@ -677,7 +685,7 @@ async function processSignature(): Promise<void> {
                 'Failed to fetch certificate chain. This may be due to network issues or the certificate proxy being unavailable. Please check your internet connection and try again. If the issue persists, contact support.'
             );
         } else {
-            showAlert('Signing Failed', `Failed to sign PDF: ${errorMessage}`);
+            showAlert('Signing Failed', lockedOr(error, `Failed to sign PDF: ${errorMessage}`));
         }
     }
 }

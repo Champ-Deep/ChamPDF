@@ -69,7 +69,7 @@ const POPULAR_FILES = [
   'edit-banana.html',
   'video-rebrander.html',
   'remove-image-watermark.html',
-  'remove-pdf-watermark.html',
+  'remove-watermark.html',
   'digital-sign-pdf.html',
   'merge-pdf.html',
   'compress-pdf.html',

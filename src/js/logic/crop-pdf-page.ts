@@ -1,6 +1,6 @@
 import { createIcons, icons } from 'lucide';
 import { showLoader, hideLoader, showAlert } from '../ui.js';
-import { downloadFile, readFileAsArrayBuffer, formatBytes, getPDFDocument } from '../utils/helpers.js';
+import { downloadFile, readFileAsArrayBuffer, formatBytes, getPDFDocument, lockedOr } from '../utils/helpers.js';
 import Cropper from 'cropperjs';
 import * as pdfjsLib from 'pdfjs-dist';
 import { PDFDocument as PDFLibDocument } from 'pdf-lib';
@@ -82,7 +82,7 @@ async function handleFile(file: File) {
     } catch (error) {
         console.error('Error loading PDF:', error);
         hideLoader();
-        showAlert('Error', 'Failed to load PDF file.');
+        showAlert('Error', lockedOr(error, 'Failed to load PDF file.'));
     }
 }
 

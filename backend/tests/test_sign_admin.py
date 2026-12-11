@@ -42,7 +42,7 @@ def client(tmp_path_factory):
     os.environ["CHAMPDF_DB_PATH"] = str(d / "champdf.db")
     os.environ["CHAMPDF_SIGN_DATA_DIR"] = str(d / "signdata")
     os.environ["CHAMPDF_ADMIN_TOKEN"] = ADMIN_TOKEN
-    os.environ["SIGN_ADMIN_EMAIL"] = "admin@championsmail.com"
+    os.environ["SIGN_ADMIN_EMAIL"] = "admin@example.org"
     os.environ["SIGN_ADMIN_NAME"] = "Admin"
     os.environ["SIGN_SEAL_TIMESTAMP"] = "false"
     os.environ["SIGN_PUBLIC_BASE_URL"] = BASE
@@ -160,7 +160,7 @@ def test_template_activate_deactivate_round_trip(client):
     r = client.post("/api/sign/admin/templates/mutual-nda-v1/deactivate", headers=ADMIN)
     assert r.status_code == 200
     assert r.json()["is_active"] is False
-    assert r.json()["approved_by"] == "admin@championsmail.com"
+    assert r.json()["approved_by"] == "admin@example.org"
 
     # admin listing shows the flag
     r = client.get("/api/sign/admin/templates", headers=ADMIN)
@@ -184,13 +184,13 @@ def test_member_blocked_from_inactive_template():
     template = service._template("mutual-nda-v1")
     store.set_template_available(template.id, template.version, False, by=None)
     try:
-        member = Sender(user_id="u1", email="u1@championsmail.com", name="U", org_id=None, role="member")
+        member = Sender(user_id="u1", email="u1@example.org", name="U", org_id=None, role="member")
         with pytest.raises(Exception) as ei:
             service._ensure_sendable(member, template)
         assert getattr(ei.value, "status_code", None) == 403
         assert getattr(ei.value, "detail", {}).get("code") == "template_inactive"
 
-        admin = Sender(user_id="admin", email="a@championsmail.com", name="A", org_id=None, role="admin")
+        admin = Sender(user_id="admin", email="a@example.org", name="A", org_id=None, role="admin")
         service._ensure_sendable(admin, template)  # must not raise
     finally:
         store.set_template_available(template.id, template.version, True, by=None)

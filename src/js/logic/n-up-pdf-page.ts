@@ -1,5 +1,5 @@
 import { showLoader, hideLoader, showAlert } from '../ui.js';
-import { downloadFile, formatBytes, hexToRgb } from '../utils/helpers.js';
+import { downloadFile, formatBytes, hexToRgb, lockedOr, assertPdfLibUnlocked } from '../utils/helpers.js';
 import { createIcons, icons } from 'lucide';
 import { PDFDocument as PDFLibDocument, rgb, PageSizes } from 'pdf-lib';
 
@@ -70,6 +70,7 @@ async function updateUI() {
                 ignoreEncryption: true,
                 throwOnInvalidObject: false
             });
+            assertPdfLibUnlocked(pageState.pdfDoc);
             hideLoader();
 
             const pageCount = pageState.pdfDoc.getPageCount();
@@ -79,7 +80,7 @@ async function updateUI() {
         } catch (error) {
             console.error('Error loading PDF:', error);
             hideLoader();
-            showAlert('Error', 'Failed to load PDF file.');
+            showAlert('Error', lockedOr(error, 'Failed to load PDF file.'));
             resetState();
         }
     } else {

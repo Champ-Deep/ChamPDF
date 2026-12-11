@@ -121,13 +121,15 @@ async function removeRestrictions() {
                 qpdfError.message?.includes('encrypt')
             ) {
                 throw new Error(
-                    'Failed to remove restrictions. The PDF may require the correct owner password.'
+                    'Failed to remove restrictions. The PDF may require the correct owner password.',
+                    { cause: qpdfError }
                 );
             }
 
             throw new Error(
                 'Failed to remove restrictions: ' +
-                (qpdfError.message || 'Unknown error')
+                (qpdfError.message || 'Unknown error'),
+                { cause: qpdfError }
             );
         }
 

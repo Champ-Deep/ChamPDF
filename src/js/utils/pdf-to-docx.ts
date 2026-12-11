@@ -23,6 +23,7 @@
  */
 
 import JSZip from 'jszip';
+import { assertUnlocked } from './mupdf-engine.js';
 
 type Mupdf = typeof import('mupdf');
 
@@ -521,6 +522,7 @@ export async function extractDocxPages(
   const dpi = opts.rasterDpi ?? 150;
 
   const doc = m.Document.openDocument(bytes, 'application/pdf');
+  assertUnlocked(doc);
   const fontCache = new Map<number, FontInfo>();
   const pages: DocxPage[] = [];
   const total = doc.countPages();

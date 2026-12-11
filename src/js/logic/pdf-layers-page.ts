@@ -4,9 +4,10 @@ import {
   readFileAsArrayBuffer,
   formatBytes,
   getPDFDocument,
+  escapeHtml,
 } from '../utils/helpers.js';
 import { createIcons, icons } from 'lucide';
-import { PyMuPDF } from '../utils/mupdf-engine.js';
+import { PyMuPDF, LOCKED_PDF_MESSAGE } from '../utils/mupdf-engine.js';
 
 const pymupdf = new PyMuPDF();
 
@@ -194,7 +195,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="layer-item" data-number="${layer.number}" style="padding-left: ${layer.depth * 24 + 8}px;">
                 <label class="layer-toggle">
                     <input type="checkbox" ${layer.on ? 'checked' : ''} ${layer.locked ? 'disabled' : ''} data-xref="${layer.xref}" />
-                    <span class="layer-name">${layer.depth > 0 ? '└ ' : ''}${layer.text || `Layer ${layer.number}`}</span>
+                    <span class="layer-name">${layer.depth > 0 ? '└ ' : ''}${escapeHtml(layer.text || `Layer ${layer.number}`)}</span>
                     ${layer.locked ? '<span class="layer-locked">🔒</span>' : ''}
                 </label>
                 <div class="layer-actions">
@@ -314,7 +315,16 @@ document.addEventListener('DOMContentLoaded', () => {
       await pymupdf.load();
 
       showLoader(`Loading layers from ${currentFile.name}...`);
-      currentDoc = await pymupdf.open(currentFile);
+      try {
+        currentDoc = await pymupdf.open(currentFile);
+      } catch (e) {
+        if ((e as Error)?.message === LOCKED_PDF_MESSAGE) throw e;
+        // mupdf says "no objects found" or similar; say what it means
+        throw new Error(
+          `${currentFile.size === 0 ? 'This file is empty' : 'This file is damaged or is not a PDF'}, so its layers cannot be read. Try another copy of the PDF.`,
+          { cause: e }
+        );
+      }
 
       showLoader('Reading layer configuration...');
       const existingLayers = currentDoc.getLayerConfig();

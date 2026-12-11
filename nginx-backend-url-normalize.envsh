@@ -1,6 +1,6 @@
 #!/bin/sh
 # Normalize BACKEND_URL before nginx's envsubst step renders it into
-# proxy_pass on line 38 of nginx.conf. Without this, an empty or
+# the /api/ proxy in nginx.conf. Without this, an empty or
 # scheme-less value (e.g. "champdf-backend.railway.internal:8000"
 # pasted from Railway's UI) makes nginx crash on boot with
 # "invalid URL prefix" — taking down the entire frontend.
@@ -23,7 +23,10 @@ while [ "${BACKEND_URL%/}" != "${BACKEND_URL}" ]; do
     BACKEND_URL="${BACKEND_URL%/}"
 done
 
-# Resolver for the runtime lookup in nginx.railway.conf.template. Keep
+# The runtime lookup goes through DNS, which never answers for "localhost".
+BACKEND_URL=$(printf '%s' "$BACKEND_URL" | sed -E 's#^(https?://)localhost([:/]|$)#\1127.0.0.1\2#')
+
+# Resolver for the runtime lookup in nginx.conf and nginx.railway.conf.template. Keep
 # Railway's private DNS when the container has it, otherwise use the
 # container's own nameserver (127.0.0.11 on Docker networks).
 if grep -q '^nameserver[[:space:]]*fd12::10' /etc/resolv.conf 2>/dev/null; then
