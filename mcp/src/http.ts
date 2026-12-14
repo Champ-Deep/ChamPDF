@@ -30,6 +30,7 @@ import express, {
   type NextFunction,
 } from 'express';
 import { registerAllTools } from './tools.js';
+import { enableAnalytics, flushAnalytics, flushOnExit } from './analytics.js';
 
 const PORT = Number(process.env.PORT ?? 8081);
 const HOST = process.env.HOST ?? '0.0.0.0';
@@ -71,6 +72,7 @@ app.post('/mcp', authGate, async (req: Request, res: Response) => {
   // our use case (no per-session state to keep) and avoids cross-request
   // bleed.
   const server = new McpServer({ name: 'champdf', version: '0.2.0' });
+  enableAnalytics(server);
   registerAllTools(server);
 
   const transport = new StreamableHTTPServerTransport({
@@ -80,6 +82,8 @@ app.post('/mcp', authGate, async (req: Request, res: Response) => {
   res.on('close', () => {
     transport.close().catch(() => {});
     server.close().catch(() => {});
+    // The tool call's event is queued once the reply is done, so send it now.
+    flushAnalytics();
   });
 
   try {
@@ -107,6 +111,8 @@ app.all('/mcp', (_req, res) => {
     .type('text/plain')
     .send('Method Not Allowed. POST JSON-RPC to /mcp.');
 });
+
+flushOnExit(false);
 
 app.listen(PORT, HOST, () => {
   console.log(
