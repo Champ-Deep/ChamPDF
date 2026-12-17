@@ -69,7 +69,7 @@ ENV BACKEND_URL=http://localhost:8000
 # to BACKEND_URL only, so nginx's own $host/$uri/$remote_addr/etc.
 # variables are left untouched.
 ENV NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx
-ENV NGINX_ENVSUBST_FILTER=^BACKEND_URL$
+ENV NGINX_ENVSUBST_FILTER=^(BACKEND_URL|NGINX_RESOLVER)$
 
 COPY --chown=nginx:nginx --from=builder /app/dist /usr/share/nginx/html${BASE_URL%/}
 COPY --chown=nginx:nginx nginx.conf /etc/nginx/templates/nginx.conf.template

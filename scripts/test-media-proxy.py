@@ -56,11 +56,15 @@ def proxy(dockerfile, backend_port):
     assert match, f"No Nginx template COPY in {dockerfile}"
     template, target = match.groups()
     env = dict(re.findall(r"^ENV (NGINX_ENVSUBST_[A-Z_]+)=(.*)$", source, re.M))
-    env.update(PORT="8080", BACKEND_URL=f"http://host.docker.internal:{backend_port}")
+    # Hostname backend plus trailing slash: the resolver must exist off Railway
+    # and the slash must not rewrite /api paths to the backend root.
+    env.update(PORT="8080", BACKEND_URL=f"http://host.docker.internal:{backend_port}/")
     args = ["docker", "run", "-d", "-p", "127.0.0.1::8080",
             "--add-host", "host.docker.internal:host-gateway",
             "--tmpfs", "/etc/nginx/tmp:uid=101,gid=101",
             "-v", f"{ROOT / template}:{target}:ro"]
+    for script, script_target in re.findall(r"^COPY [^\n]*?(\S+\.envsh) (/docker-entrypoint\.d/\S+)$", source, re.M):
+        args.extend(["-v", f"{ROOT / script}:{script_target}:ro"])
     for key, value in env.items():
         args.extend(["-e", f"{key}={value}"])
     name = subprocess.check_output(args + [IMAGE], text=True).strip()
