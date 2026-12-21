@@ -14,14 +14,20 @@ and the box positions; the server signs with pyHanko and returns the file.
    ```sh
    openssl req -x509 -newkey rsa:3072 -sha256 -days 730 -nodes \
      -subj "/CN=Champions Group Document Signing/O=Champions Group" \
+     -addext "basicConstraints=critical,CA:FALSE" \
+     -addext "keyUsage=critical,digitalSignature,nonRepudiation" \
      -keyout org-key.pem -out org-cert.pem
    openssl pkcs12 -export -inkey org-key.pem -in org-cert.pem -out org.p12
    base64 -w0 org.p12 > org.p12.b64   # macOS: base64 -i org.p12 -o org.p12.b64
    rm org-key.pem                     # the key now lives only inside org.p12
    ```
 
-   Keep `org.p12` and its password in the team's password manager. Delete
-   `org.p12.b64` once it is pasted into the backend's variables.
+   Use OpenSSL 3 (on a Mac, Homebrew's `openssl@3`, not the built-in
+   LibreSSL, whose older `.p12` format the server may not open). The two
+   `-addext` lines stop the certificate from being usable to issue other
+   certificates. Run this on an encrypted disk, since `rm` does not wipe the
+   key file. Keep `org.p12` and its password in the team's password manager,
+   and delete `org.p12.b64` once it is pasted into the backend's variables.
 
 1. Add these variables to the **backend** service only: the Python API that
    answers `/api/sign/*` (Railway variables today, or the secrets of whatever

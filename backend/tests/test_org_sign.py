@@ -302,7 +302,7 @@ def test_pillow_made_pdf_can_be_signed(client):
     assert report["signatures"] and report["signatures"][0]["intact"], report
 
 
-def test_superadmin_only_setting_refuses_admins(client, monkeypatch):
+def test_superadmin_only_setting_refuses_admins(monkeypatch):
     from sign import org_sign
     from sign.auth import Sender
 
@@ -333,3 +333,62 @@ def test_unconfigured_server_hides_it(client, monkeypatch):
         assert res.status_code == 503
     finally:
         org_sign.reset_for_tests()
+
+
+def hybrid_pdf(free_head_generation: int) -> bytes:
+    """A one-page PDF whose classic xref table also points at an xref stream
+    (/XRefStm): a hybrid file. pyHanko refuses hybrids only in strict mode,
+    and free_head_generation=65536 is exactly the quirk that triggers our
+    lenient retry, so this is the case the retry must not open up."""
+    import struct
+
+    out = io.BytesIO()
+    out.write(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")
+    offs = {}
+
+    def obj(n, body):
+        offs[n] = out.tell()
+        out.write(b"%d 0 obj\n" % n + body + b"\nendobj\n")
+
+    obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+    obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    obj(3, b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>")
+    obj(4, b"<< /Note (shadow) >>")
+    rows = struct.pack(">BIH", 1, offs[4], 0)
+    xs_off = out.tell()
+    out.write(b"5 0 obj\n<< /Type /XRef /Size 6 /W [1 4 2] /Index [4 1] /Length %d >>\nstream\n" % len(rows)
+              + rows + b"\nendstream\nendobj\n")
+    xref_off = out.tell()
+    out.write(b"xref\n0 4\n0000000000 %05d f\r\n" % free_head_generation)
+    for n in (1, 2, 3):
+        out.write(b"%010d 00000 n\r\n" % offs[n])
+    out.write(b"5 1\n%010d 00000 n\r\n" % xs_off)
+    out.write(b"trailer\n<< /Size 6 /Root 1 0 R /XRefStm %d >>\nstartxref\n%d\n%%%%EOF\n" % (xs_off, xref_off))
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("generation", [65535, 65536])
+def test_hybrid_xref_pdfs_are_refused(client, generation):
+    res = client.post(
+        "/api/sign/org-sign",
+        headers=ADMIN,
+        files={"file": ("hybrid.pdf", hybrid_pdf(generation), "application/pdf")},
+        data={"placements": json.dumps([{"page": 1, "x": 72, "y": 72, "width": 180, "height": 60}])},
+    )
+    assert res.status_code == 400, res.text
+    assert "hybrid" in res.text.lower()
+
+
+def test_hybrid_pdf_is_not_reported_valid():
+    from pdf_signer import SignError, verify_pdf
+
+    with pytest.raises(SignError):
+        asyncio.run(verify_pdf(hybrid_pdf(65536)))
+
+
+def test_only_the_free_head_quirk_is_retried():
+    from pdf_signer import _is_free_head_generation_quirk as quirk
+
+    assert quirk("Illegal generation 65536 for object ID 0.")
+    assert not quirk("Illegal generation 65536 for object ID 7.")
+    assert not quirk("Hybrid cross-reference sections are not allowed")

@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import tempfile
 from io import BytesIO
 from pathlib import Path
@@ -105,19 +106,38 @@ def _signature_card(
 def _open_pdf(cls, pdf_bytes: bytes):
     """Open the PDF with pyHanko's reader or incremental writer (`cls`).
 
-    Strict parsing first. Some generators (Pillow's PDF writer, some
-    scanners) write small spec violations such as generation 65536 on the
-    free-list head, which pyHanko's strict reader refuses. Those files are
-    otherwise readable, so retry once in lenient mode. The update is still
-    incremental, so any signature already on the file keeps its byte range.
+    Strict parsing first. Pillow's PDF writer and some scanners put
+    generation 65536 on the xref free-list head (object 0), which pyHanko's
+    strict reader refuses although the file is otherwise fine. For that one
+    error only, retry in lenient mode. A signing update is still incremental,
+    so any signature already on the file keeps its byte range.
+
+    Lenient mode also turns off pyHanko's refusal of hybrid cross-reference
+    files (a file that shows different content in different viewers), so
+    check that here ourselves and refuse such files in both modes.
     """
     from pyhanko.pdf_utils.misc import PdfStrictReadError
 
     try:
         return cls(BytesIO(pdf_bytes))
     except PdfStrictReadError as e:
+        if not _is_free_head_generation_quirk(str(e)):
+            raise
         logger.info("strict PDF read failed (%s); retrying in lenient mode", e)
-        return cls(BytesIO(pdf_bytes), strict=False)
+    opened = cls(BytesIO(pdf_bytes), strict=False)
+    reader = getattr(opened, "prev", None) or opened
+    if reader.xrefs.hybrid_xrefs_present:
+        raise SignError(
+            "This PDF has hybrid cross-reference sections, which can make it show "
+            "different content in different viewers. Re-save it (print to PDF) and try again."
+        )
+    return opened
+
+
+def _is_free_head_generation_quirk(message: str) -> bool:
+    """pyHanko's message for a free-list head (object 0) whose generation is
+    above 65535, e.g. 'Illegal generation 65536 for object ID 0.'"""
+    return bool(re.fullmatch(r"Illegal generation \d+ for object ID 0\.?", message.strip()))
 
 
 def _sign_sync(
