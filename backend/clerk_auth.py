@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import os
+import urllib.parse
 import urllib.request
 from typing import Any, Dict, Optional
 
@@ -207,3 +208,32 @@ def check_domain_allowed(claims: Dict[str, Any]) -> None:
             f"Account {email} is not permitted to create API keys "
             f"(allowed domains: {', '.join(domains)})."
         )
+
+
+_user_cache: Dict[str, Any] = {}
+_USER_CACHE_SECONDS = 60
+
+
+def fetch_user(user_id: str) -> Optional[Dict[str, Any]]:
+    """The Clerk user record via the Backend API, cached for a minute so a
+    role change in the Clerk dashboard takes effect quickly. None when
+    CLERK_SECRET_KEY is unset or the lookup fails: callers must fail closed."""
+    import time
+
+    secret = os.environ.get(SECRET_KEY_ENV, "").strip()
+    if not secret or not user_id:
+        return None
+    hit = _user_cache.get(user_id)
+    if hit and time.monotonic() - hit[0] < _USER_CACHE_SECONDS:
+        return hit[1]
+    req = urllib.request.Request(
+        f"https://api.clerk.com/v1/users/{urllib.parse.quote(user_id, safe='')}",
+        headers={"Authorization": f"Bearer {secret}"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:  # nosec - fixed host
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception:  # noqa: BLE001
+        return None
+    _user_cache[user_id] = (time.monotonic(), data)
+    return data

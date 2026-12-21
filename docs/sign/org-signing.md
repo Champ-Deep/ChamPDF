@@ -68,6 +68,34 @@ other field, as many as needed, then save. The server applies one signature per 
   appended to `<sign data dir>/org-sign-log.jsonl` (who, when, file, pages,
   SHA-256 in and out). Admins can read it at `GET /api/sign/admin/org-sign-log`.
 
+## Signing through the MCP (agents)
+
+The MCP tool `champdf_sign_pdf_as_champions_group` calls
+`POST /api/v1/pdf/sign-org`. On top of the Sign PDF page's signature it:
+
+- appends a **certificate of completion** page before signing (audit ID,
+  document name, SHA-256 of the file as received, certificate subject,
+  issuer, serial and fingerprint, who applied it, API key, client IP, MCP
+  client, time, timestamp authority), so the signature covers the audit
+  trail. Skipped when the PDF already carries signatures, because adding a
+  page would show as a change on those; the same record is still logged.
+- **certifies** the document (`lock=true`, DocMDP "no changes"): any later
+  edit is reported by Acrobat and by `champdf_verify_pdf_signature`
+  (`changed_after_signing: true`). A changed byte inside the signed range
+  makes the signature not intact.
+- adds an **RFC 3161 timestamp** from `PDF_TSA_URL` (default DigiCert's free
+  public TSA). If the TSA does not answer, nothing is signed and the error
+  says so.
+
+The audit page uses the PDF standard fonts, so names and file names in
+non-Latin scripts do not print correctly on it yet; the log keeps them as
+sent.
+
+Keys: IT mints a key with the explicit `pdf.sign.org` scope, ideally bound to
+the person with `clerk_user_id` (see `mcp/README.md`). The backend then needs
+`CLERK_SECRET_KEY` to confirm that person's role on every call. A key with no
+`clerk_user_id` acts as IT and is named by its label in the signature.
+
 ## Trust
 
 A self-signed company certificate gives tamper evidence: any later change

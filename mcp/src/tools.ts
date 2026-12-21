@@ -27,6 +27,7 @@ const API_BASE_URL =
   process.env.CHAMPDF_API_BASE_URL?.replace(/\/$/, '') ??
   'https://api.champdf.com';
 const API_KEY = process.env.CHAMPDF_API_KEY ?? '';
+export const MCP_VERSION = '0.3.0';
 
 if (!API_KEY) {
   console.error(
@@ -54,6 +55,10 @@ export async function callApi(
 ): Promise<Response> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${API_KEY}`,
+    // Named on the audit page of Champions Group signatures.
+    'X-ChamPDF-Client': `champdf-mcp/${MCP_VERSION} (${
+      process.env.CHAMPDF_MCP_TRANSPORT === 'http' ? 'hosted' : 'local'
+    })`,
     ...((init.headers as Record<string, string>) ?? {}),
   };
   let body: BodyInit | undefined;
