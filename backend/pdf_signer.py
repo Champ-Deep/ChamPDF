@@ -152,6 +152,7 @@ def _sign_sync(
     page: int = 1,
     box: Optional[tuple] = None,
     signature_name: Optional[str] = None,
+    certify: bool = False,
 ) -> bytes:
     from pyhanko.sign import signers, fields, timestamps
     from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
@@ -171,6 +172,10 @@ def _sign_sync(
         reason=reason or None,
         location=location or None,
         subfilter=fields.SigSeedSubFilter.PADES,
+        # certify=True: a certification (DocMDP) signature that allows no
+        # further changes, so any later edit shows as a violation in Acrobat
+        # and in verify_pdf (docmdp_ok False).
+        **({"certify": True, "docmdp_permissions": fields.MDPPerm.NO_CHANGES} if certify else {}),
     )
 
     w = _open_pdf(IncrementalPdfFileWriter, pdf_bytes)
@@ -263,6 +268,22 @@ def _verify_sync(pdf_bytes: bytes) -> dict:
             entry["intact"] = bool(getattr(status, "intact", False))
             entry["valid"] = bool(getattr(status, "valid", False))
             entry["coverage"] = str(getattr(status, "coverage", ""))
+            # Tamper evidence. docmdp_ok is False when a later revision broke
+            # the certification lock; modification_level says what changed
+            # after this signature (NONE, LTA_UPDATES, FORM_FILLING,
+            # ANNOTATIONS, OTHER).
+            entry["docmdp_ok"] = getattr(status, "docmdp_ok", None)
+            level = getattr(status, "modification_level", None)
+            entry["modification_level"] = getattr(level, "name", None)
+            entry["certified"] = getattr(sig, "docmdp_level", None) is not None
+            # Adding a countersignature or filling a form field is
+            # FORM_FILLING and normal; annotations or other edits, a broken
+            # certification lock, or changed bytes are not.
+            entry["changed_after_signing"] = (
+                not entry["intact"]
+                or entry["docmdp_ok"] is False
+                or getattr(level, "name", None) in ("ANNOTATIONS", "OTHER")
+            )
             cert = getattr(status, "signing_cert", None)
             if cert is not None:
                 try:
@@ -292,6 +313,7 @@ async def sign_pdf(
     page: int = 1,
     box: Optional[tuple] = None,
     signature_name: Optional[str] = None,
+    certify: bool = False,
 ) -> bytes:
     """Sign a PDF (PAdES, optional TSA timestamp) → signed PDF bytes.
 
@@ -321,6 +343,7 @@ async def sign_pdf(
                 page,
                 box,
                 signature_name,
+                certify,
             )
         except SignError:
             raise
