@@ -14,11 +14,14 @@ needs only the PDF. Heavy/blocking pyHanko work runs in a worker thread.
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import tempfile
 from io import BytesIO
 from pathlib import Path
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 
 class SignError(Exception):
@@ -99,6 +102,24 @@ def _signature_card(
     return img
 
 
+def _open_pdf(cls, pdf_bytes: bytes):
+    """Open the PDF with pyHanko's reader or incremental writer (`cls`).
+
+    Strict parsing first. Some generators (Pillow's PDF writer, some
+    scanners) write small spec violations such as generation 65536 on the
+    free-list head, which pyHanko's strict reader refuses. Those files are
+    otherwise readable, so retry once in lenient mode. The update is still
+    incremental, so any signature already on the file keeps its byte range.
+    """
+    from pyhanko.pdf_utils.misc import PdfStrictReadError
+
+    try:
+        return cls(BytesIO(pdf_bytes))
+    except PdfStrictReadError as e:
+        logger.info("strict PDF read failed (%s); retrying in lenient mode", e)
+        return cls(BytesIO(pdf_bytes), strict=False)
+
+
 def _sign_sync(
     pdf_bytes: bytes,
     p12_path: str,
@@ -132,7 +153,7 @@ def _sign_sync(
         subfilter=fields.SigSeedSubFilter.PADES,
     )
 
-    w = IncrementalPdfFileWriter(BytesIO(pdf_bytes))
+    w = _open_pdf(IncrementalPdfFileWriter, pdf_bytes)
 
     stamp_style = None
     if visible:
@@ -208,7 +229,7 @@ def _verify_sync(pdf_bytes: bytes) -> dict:
     from pyhanko.sign.validation import validate_pdf_signature
     from pyhanko_certvalidator import ValidationContext
 
-    reader = PdfFileReader(BytesIO(pdf_bytes))
+    reader = _open_pdf(PdfFileReader, pdf_bytes)
     # No external fetching / no trust roots: we report cryptographic integrity
     # and signer identity, not chain trust (which needs a configured trust store).
     vc = ValidationContext(allow_fetching=False)

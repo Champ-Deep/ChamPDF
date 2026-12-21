@@ -88,11 +88,11 @@ def client(tmp_path_factory):
     return TestClient(app)
 
 
-def validate(pdf: bytes):
+def validate(pdf: bytes, strict: bool = True):
     from pyhanko.pdf_utils.reader import PdfFileReader
     from pyhanko.sign.validation import validate_pdf_signature
 
-    r = PdfFileReader(io.BytesIO(pdf))
+    r = PdfFileReader(io.BytesIO(pdf), strict=strict)
     return [(s.field_name, validate_pdf_signature(s)) for s in r.embedded_signatures]
 
 
@@ -269,3 +269,67 @@ def test_log_tail_reads_only_the_end(tmp_path):
     tail = org_sign._tail_lines(log, 3)
     assert [json.loads(line)["n"] for line in tail] == [997, 998, 999]
     assert org_sign._tail_lines(log, 5000)[0].startswith('{"n": 0,')  # more than the file holds
+
+
+def pillow_pdf() -> bytes:
+    """A PDF from Pillow's writer, which puts generation 65536 on the xref
+    free-list head. pyHanko's strict reader refuses it; signing must not."""
+    from PIL import Image
+
+    buf = io.BytesIO()
+    pages = [Image.new("RGB", (612, 792), "white") for _ in range(2)]
+    pages[0].save(buf, format="PDF", save_all=True, append_images=pages[1:])
+    data = buf.getvalue()
+    assert b"65536 f" in data  # the quirk this test is about
+    return data
+
+
+def test_pillow_made_pdf_can_be_signed(client):
+    res = client.post(
+        "/api/sign/org-sign",
+        headers=ADMIN,
+        files={"file": ("scan.pdf", pillow_pdf(), "application/pdf")},
+        data={"placements": json.dumps([{"page": 2, "x": 72, "y": 72, "width": 180, "height": 60}])},
+    )
+    assert res.status_code == 200, res.text
+    sigs = validate(res.content, strict=False)  # the file's own quirk is still there
+    assert len(sigs) == 1
+    assert sigs[0][1].intact and sigs[0][1].valid
+
+    from pdf_signer import verify_pdf
+
+    report = asyncio.run(verify_pdf(res.content))
+    assert report["signatures"] and report["signatures"][0]["intact"], report
+
+
+def test_superadmin_only_setting_refuses_admins(client, monkeypatch):
+    from sign import org_sign
+    from sign.auth import Sender
+
+    monkeypatch.setenv("CHAMPDF_ORG_SIGN_ROLE", "superadmin")
+    admin = Sender(user_id="a", email=None, name="A", org_id=None, role="admin", server_role="admin")
+    sup = Sender(user_id="s", email=None, name="S", org_id=None, role="admin", server_role="superadmin")
+    assert org_sign.can_org_sign(admin) is False
+    assert org_sign.can_org_sign(sup) is True
+    monkeypatch.setenv("CHAMPDF_ORG_SIGN_ROLE", "member")  # can never be lowered below admin
+    member = Sender(user_id="m", email=None, name="M", org_id=None, role="member", server_role="member")
+    assert org_sign.required_role() == "admin" and org_sign.can_org_sign(member) is False
+
+
+def test_unconfigured_server_hides_it(client, monkeypatch):
+    from sign import org_sign
+
+    monkeypatch.delenv("CHAMPDF_ORG_SIGN_P12_B64")
+    org_sign.reset_for_tests()
+    try:
+        body = client.get("/api/sign/org-sign/status", headers=ADMIN).json()
+        assert body["configured"] is False and body["can_sign"] is False
+        res = client.post(
+            "/api/sign/org-sign",
+            headers=ADMIN,
+            files={"file": ("a.pdf", blank_pdf(1), "application/pdf")},
+            data={"placements": json.dumps([{"page": 1, "x": 72, "y": 600, "width": 180, "height": 60}])},
+        )
+        assert res.status_code == 503
+    finally:
+        org_sign.reset_for_tests()

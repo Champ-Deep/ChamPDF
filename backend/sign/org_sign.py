@@ -6,7 +6,7 @@ apply to any PDF from the Sign PDF editor. The private key never leaves the
 server: browsers send the PDF and the box positions, the server signs with
 pyHanko and returns the signed file.
 
-Configuration (environment, never committed; see docs/org-signing.md):
+Configuration (environment, never committed; see docs/sign/org-signing.md):
 
     CHAMPDF_ORG_SIGN_P12_B64       base64 of the .p12 / .pfx
     CHAMPDF_ORG_SIGN_P12_PASSWORD  its password
