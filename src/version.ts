@@ -1,3 +1,5 @@
+// Also starts PostHog page analytics on every page that shows the version.
+import './js/utils/posthog-init';
 import packageJson from '../package.json';
 
 export const APP_VERSION = packageJson.version;
