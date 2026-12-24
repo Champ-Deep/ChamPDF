@@ -38,7 +38,7 @@ import logging
 import os
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse, Response as RawResponse
 from pydantic import BaseModel, Field
 
@@ -47,6 +47,7 @@ from . import store
 from . import admin as sign_admin
 from . import templates as tpl
 from .auth import Sender, require_role, require_sender
+from . import org_sign
 from .mailer import verify_resend_webhook
 
 logger = logging.getLogger(__name__)
@@ -243,6 +244,44 @@ async def sign_sync(doc_id: str, request: Request, sender: Sender = Depends(requ
 
 admin_by = Depends(require_role("admin"))
 legal_or_admin = Depends(require_role("legal"))
+
+
+# ---------------------------------------------------------------------------
+# Champions Group organisation signature (key stays on the server)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/org-sign/status", summary="Is the Champions Group certificate set up, and may I use it?")
+async def org_sign_status(sender: Sender = Depends(require_sender)) -> Dict[str, Any]:
+    return org_sign.status_for(sender)
+
+
+@router.post("/org-sign", summary="Sign a PDF as Champions Group at the given boxes (admin)")
+async def org_sign_pdf(
+    file: UploadFile = File(...),
+    placements: str = Form(...),
+    reason: Optional[str] = Form(None),
+    location: Optional[str] = Form(None),
+    timestamp: bool = Form(False),
+    sender: Sender = Depends(require_sender),
+) -> Response:
+    pdf = await file.read()
+    if len(pdf) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="File too large (50 MB max)")
+    name = file.filename or "document.pdf"
+    try:
+        out = await org_sign.sign_as_org(
+            pdf, name, org_sign.parse_placements(placements), sender, reason, location, timestamp
+        )
+    except org_sign.OrgSignError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    base = "".join(c if c.isascii() and c not in '"\\' else "_" for c in name.rsplit(".", 1)[0])
+    return _pdf(out, f"{base}_signed.pdf", inline=False)
+
+
+@router.get("/admin/org-sign-log", summary="Who applied the Champions Group signature, and to what (admin)")
+async def org_sign_log(limit: int = 200, sender: Sender = Depends(require_role("admin"))) -> Dict[str, Any]:
+    return {"items": org_sign.recent_log(min(limit, 1000))}
 
 
 @router.get("/admin/summary", summary="Admin dashboard: counts across every document and recipient")

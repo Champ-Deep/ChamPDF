@@ -13,6 +13,7 @@ import { createIcons, icons } from 'lucide';
 import { showAlert, showLoader, hideLoader } from '../ui.js';
 import { formatBytes } from '../utils/helpers.js';
 import { PDFSigner } from '../components/pdf-signer/index.js';
+import { getOrgSignStatus } from '../utils/org-sign.js';
 
 let signer: PDFSigner | null = null;
 let currentFile: File | null = null;
@@ -143,6 +144,11 @@ async function handleFile(file: File) {
     );
 
     await signer.loadPDF(file);
+    // Company signature: only shown when the server says this user may use it.
+    const activeSigner = signer;
+    void getOrgSignStatus().then((st) => {
+      if (st && signer === activeSigner) activeSigner.setOrgSign(st);
+    });
 
     // Show editor, hide upload
     document.getElementById('signature-editor')?.classList.remove('hidden');
