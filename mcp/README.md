@@ -107,6 +107,8 @@ Example agent prompt: _"Remove the watermark from `/Users/alex/Downloads/noteboo
 | ---------------------- | -------- | ------------------------- | ----------------------------------------------- |
 | `CHAMPDF_API_KEY`      | yes      | —                         | Your `champdf_live_...` key.                    |
 | `CHAMPDF_API_BASE_URL` | no       | `https://api.champdf.com` | Override when self-hosting the ChamPDF backend. |
+| `POSTHOG_PROJECT_TOKEN` | no | none | Turns on usage analytics: one `$mcp_tool_call` event per tool call (name, duration, success). Arguments, results and error text are never sent. |
+| `POSTHOG_HOST` | no | `https://us.i.posthog.com` | PostHog ingestion host (EU: `https://eu.i.posthog.com`). |
 
 ## Smoke test
 
