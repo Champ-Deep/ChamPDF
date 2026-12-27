@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🚀 Added - One file, many tools
+
+- **Working file bar**: when a tool produces a PDF, open the result straight in another
+  tool. Each result is a step you can go back to. Steps are stored only once you carry
+  on, in this browser's IndexedDB, for this tab. Never uploaded.
+- **Redaction Check** (`redaction-check.html`): finds text still readable under opaque
+  boxes, plus redaction marks nobody applied, removes it, and scans the new file again.
+- **Compare PDFs** now lists every wording change with its page, jumps to it, tints it on
+  the page, and exports the list as CSV.
+
 ### 🚀 Added - AI Media Upgrades (V2)
 
 - **AI Watermark Removal (LaMa / IOPaint)**: The Image Watermark Remover now offers
