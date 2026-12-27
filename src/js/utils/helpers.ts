@@ -29,7 +29,7 @@ export function getStandardPageName(width: any, height: any) {
 }
 
 export function convertPoints(points: any, unit: any) {
-  let result = 0;
+  let result: number;
   switch (unit) {
     case 'in':
       result = points / 72;
@@ -68,7 +68,13 @@ export const formatBytes = (bytes: any, decimals = 1) => {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
 };
 
+/** Fired for every file a tool hands to the user. The workbench listens. */
+export const OUTPUT_EVENT = 'champdf:output';
+
 export const downloadFile = (blob: Blob, filename: string): void => {
+  window.dispatchEvent(
+    new CustomEvent(OUTPUT_EVENT, { detail: { blob, filename } })
+  );
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
