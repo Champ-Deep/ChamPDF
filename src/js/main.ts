@@ -21,6 +21,7 @@ import { initSignatureLibraryModal } from './utils/signature-library-init.js';
 import { initAuthModal, onProfileChange } from './components/auth-modal.js';
 import { clerkEnabled, initClerkAuth } from './components/clerk-auth.js';
 import { getCurrentProfile } from './utils/profile-manager.js';
+import { initWorkbench } from './utils/workbench.js';
 import {
   initToolCardsAnimation,
   initScrollReveals,
@@ -1008,3 +1009,4 @@ const init = async () => {
 };
 
 window.addEventListener('load', init);
+window.addEventListener('load', () => void initWorkbench());

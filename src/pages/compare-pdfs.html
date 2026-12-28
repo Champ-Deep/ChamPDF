@@ -294,6 +294,28 @@
             </div>
           </div>
 
+          <!-- Wording changes -->
+          <section
+            id="changes"
+            class="mb-4 p-4 bg-gray-900 rounded-lg border border-gray-700"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h2
+                id="changes-title"
+                class="text-white font-semibold"
+                aria-live="polite"
+              ></h2>
+              <button
+                id="changes-csv"
+                class="hidden bg-gray-700 hover:bg-gray-600 px-3 py-2 rounded-md text-sm"
+              >
+                Save the list (CSV)
+              </button>
+            </div>
+            <p id="changes-note" class="text-sm text-gray-400 mt-1"></p>
+            <ol id="changes-list" class="max-h-72 overflow-auto mt-3"></ol>
+          </section>
+
           <!-- Viewer Wrapper -->
           <div
             id="compare-viewer-wrapper"

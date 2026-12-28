@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Redaction Check: Find Text Hidden Under Black Boxes | ChamPDF</title>
+    <meta
+      name="description"
+      content="Find text that still sits under black boxes in a PDF, then remove it for good. Runs in your browser, so the file is never uploaded."
+    />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://www.champdf.com/redaction-check.html" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://www.champdf.com/redaction-check" />
+    <meta
+      property="og:title"
+      content="Redaction Check: Find Text Hidden Under Black Boxes | ChamPDF"
+    />
+    <meta
+      property="og:description"
+      content="Find text that still sits under black boxes in a PDF, then remove it for good. Runs in your browser, so the file is never uploaded."
+    />
+    <meta property="og:site_name" content="ChamPDF" />
+
+    <link href="/src/css/styles.css" rel="stylesheet" />
+
+    <!-- Web App Manifest -->
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- Favicons -->
+    <link rel="icon" type="image/svg+xml" href="/images/favicon.svg" />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="192x192"
+      href="/images/favicon-192x192.png"
+    />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="512x512"
+      href="/images/favicon-512x512.png"
+    />
+    <link
+      rel="apple-touch-icon"
+      sizes="180x180"
+      href="/images/apple-touch-icon.png"
+    />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+  </head>
+
+  <body class="antialiased bg-gray-900">
+    {{> navbar }}
+
+    <div
+      id="uploader"
+      class="min-h-screen flex flex-col items-center justify-start py-12 p-4 bg-gray-900"
+    >
+      <div
+        id="tool-uploader"
+        class="bg-gray-800 rounded-xl shadow-xl px-4 py-8 md:p-8 max-w-5xl w-full text-gray-200 border border-gray-700"
+      >
+        <button
+          id="back-to-tools"
+          class="flex items-center gap-2 text-orange-400 hover:text-orange-300 mb-6 font-semibold"
+        >
+          <i data-lucide="arrow-left"></i>
+          <span data-i18n="tools.backToTools">Back to Tools</span>
+        </button>
+
+        <h1 class="text-2xl font-bold text-white mb-2">Redaction Check</h1>
+        <p class="text-gray-400 mb-6">
+          A black box can leave the words underneath. Find them before someone
+          else does, then remove them for good.
+        </p>
+
+        <div
+          id="drop-zone"
+          class="relative flex flex-col items-center justify-center w-full h-48 border-2 border-dashed border-gray-600 rounded-xl cursor-pointer bg-gray-900 hover:bg-gray-700 transition-colors duration-300"
+        >
+          <i data-lucide="scan-eye" class="w-10 h-10 mb-3 text-gray-400"></i>
+          <p class="text-sm text-gray-300">Choose a PDF or drop it here</p>
+          <p class="text-xs text-gray-400 mt-1">
+            Your file never leaves your device.
+          </p>
+          <input
+            id="file-input"
+            type="file"
+            aria-label="Choose a PDF"
+            class="absolute top-0 left-0 w-full h-full opacity-0 cursor-pointer"
+            accept="application/pdf,.pdf"
+          />
+        </div>
+
+        <div id="file-display-area" class="mt-4"></div>
+
+        <section id="check-result" class="hidden mt-6" aria-live="polite">
+          <h2 id="result-title" class="text-xl font-bold mb-1"></h2>
+          <p id="result-detail" class="text-gray-300 text-sm mb-4"></p>
+          <ul id="findings"></ul>
+          <p id="signed-note" class="hidden text-sm text-orange-300 mt-4">
+            This PDF carries a digital signature. Removing text will break it,
+            so the file will need signing again.
+          </p>
+          <button
+            id="fix-button"
+            class="hidden mt-4 bg-orange-600 hover:bg-orange-500 text-gray-900 px-5 py-3 rounded-md transition-colors"
+          >
+            Remove the hidden text
+          </button>
+        </section>
+      </div>
+    </div>
+
+    <!-- Loader Modal -->
+    <div
+      id="loader-modal"
+      class="hidden fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50"
+    >
+      <div
+        class="bg-gray-800 p-8 rounded-lg flex flex-col items-center gap-4 border border-gray-700 shadow-xl"
+      >
+        <div class="solid-spinner"></div>
+        <p
+          id="loader-text"
+          class="text-white text-lg font-medium"
+          data-i18n="loader.processing"
+        >
+          Processing...
+        </p>
+      </div>
+    </div>
+
+    <!-- Alert Modal -->
+    <div
+      id="alert-modal"
+      class="fixed inset-0 bg-gray-900 bg-opacity-90 flex items-center justify-center z-50 hidden"
+    >
+      <div
+        class="bg-gray-800 rounded-lg shadow-xl p-6 max-w-sm w-full border border-gray-700"
+      >
+        <h3
+          id="alert-title"
+          class="text-xl font-bold text-white mb-2"
+          data-i18n="alert.title"
+        >
+          Alert
+        </h3>
+        <p id="alert-message" class="text-gray-300 mb-6"></p>
+        <button
+          id="alert-ok"
+          class="w-full bg-red-600 hover:bg-red-700 text-white font-semibold py-2 px-4 rounded-lg transition-colors duration-200"
+        >
+          OK
+        </button>
+      </div>
+    </div>
+
+    {{> footer }}
+    <script type="module" src="/src/js/utils/lucide-init.ts"></script>
+    <script type="module" src="/src/js/utils/full-width.ts"></script>
+    <script type="module" src="/src/js/utils/simple-mode-footer.ts"></script>
+    <script type="module" src="/src/version.ts"></script>
+    <script type="module" src="/src/js/logic/redaction-check-page.ts"></script>
+    <script type="module" src="/src/js/mobileMenu.ts"></script>
+    <script type="module" src="/src/js/main.ts"></script>
+  </body>
+</html>

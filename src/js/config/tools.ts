@@ -951,6 +951,14 @@ export const categories: Category[] = [
         pillar: 'documents',
       },
       {
+        href: B + 'redaction-check.html',
+        name: 'Redaction Check',
+        icon: 'ph-magnifying-glass',
+        subtitle: 'Find and remove text left under black boxes.',
+        pillar: 'documents',
+        keywords: ['fake redaction', 'black box', 'hidden text', 'leak'],
+      },
+      {
         href: B + 'sanitize-pdf.html',
         name: 'Sanitize PDF',
         icon: 'ph-broom',
