@@ -1,6 +1,6 @@
 {
   "name": "@champ-deep/champdf-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "MCP server for ChamPDF — let Claude Code and other AI agents sign, merge, convert, OCR, and watermark documents (plus image/video tools) natively.",
   "license": "MIT",
   "homepage": "https://champdf.com",

@@ -29,11 +29,13 @@ import express, {
   type Response,
   type NextFunction,
 } from 'express';
-import { registerAllTools } from './tools.js';
+import { registerAllTools, MCP_VERSION } from './tools.js';
 
 const PORT = Number(process.env.PORT ?? 8081);
 const HOST = process.env.HOST ?? '0.0.0.0';
 const AUTH_TOKEN = process.env.CHAMPDF_MCP_AUTH_TOKEN ?? '';
+// Tools read this to refuse company signing on an open hosted server.
+process.env.CHAMPDF_MCP_TRANSPORT = 'http';
 
 if (!process.env.CHAMPDF_API_KEY) {
   console.error(
@@ -70,7 +72,7 @@ app.post('/mcp', authGate, async (req: Request, res: Response) => {
   // Stateless: spin up a fresh server + transport per request. Cheap for
   // our use case (no per-session state to keep) and avoids cross-request
   // bleed.
-  const server = new McpServer({ name: 'champdf', version: '0.2.0' });
+  const server = new McpServer({ name: 'champdf', version: MCP_VERSION });
   registerAllTools(server);
 
   const transport = new StreamableHTTPServerTransport({

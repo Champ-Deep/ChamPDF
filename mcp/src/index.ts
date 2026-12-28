@@ -9,9 +9,9 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { registerAllTools } from './tools.js';
+import { registerAllTools, MCP_VERSION } from './tools.js';
 
-const server = new McpServer({ name: 'champdf', version: '0.2.0' });
+const server = new McpServer({ name: 'champdf', version: MCP_VERSION });
 registerAllTools(server);
 
 await server.connect(new StdioServerTransport());

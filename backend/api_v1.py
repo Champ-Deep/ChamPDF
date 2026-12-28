@@ -35,7 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Deque, Dict, Optional
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -175,12 +175,19 @@ def _current_month_bucket() -> str:
 #   pdf.write  merge / split / delete-pages / rotate / compress / watermark /
 #              from-images / ocr / remove-watermark
 #   pdf.sign   sign (compliance signatures)
+#   pdf.sign.org  sign as Champions Group with the server-held certificate.
+#              Explicit only: never granted by '*', 'pdf' or 'pdf.sign', and
+#              a key bound to a person also needs that person's server-set
+#              admin role at the time of each call.
 #   convert    Office <-> PDF conversion
 #   image      remove-bg / edit / inpaint / detect-watermarks
 #   video      download / remove-logo
 # --------------------------------------------------------------------------
 
-KNOWN_SCOPES = {"*", "pdf", "pdf.read", "pdf.write", "pdf.sign", "convert", "image", "video"}
+KNOWN_SCOPES = {"*", "pdf", "pdf.read", "pdf.write", "pdf.sign", "pdf.sign.org", "convert", "image", "video"}
+# Scopes that only an exact grant gives. A '*' key (the self-serve default)
+# must never be able to sign as the company.
+EXPLICIT_ONLY_SCOPES = {"pdf.sign.org"}
 
 
 def normalize_scopes(scopes: Optional[list]) -> str:
@@ -205,6 +212,8 @@ def key_scopes(key: Dict[str, Any]) -> list:
 
 
 def key_has_scope(key: Dict[str, Any], required: str) -> bool:
+    if required in EXPLICIT_ONLY_SCOPES:
+        return required in key_scopes(key)
     for s in key_scopes(key):
         if s == "*" or s == required or required.startswith(s + "."):
             return True
@@ -254,7 +263,10 @@ def create_key(
 
 
 def get_active_key_for_clerk_user(clerk_user_id: str) -> Optional[Dict[str, Any]]:
-    """Return the user's current (non-revoked) key record, or None."""
+    """Return the user's current (non-revoked) self-serve key, or None.
+
+    Group-signing keys IT binds to the same user are left out, so the
+    self-serve rotate and delete never touch them."""
     if _backend() == "d1":
         rows = _d1([("keys.active_for_clerk", [clerk_user_id])])[0]["results"]
         return rows[0] if rows else None
@@ -264,6 +276,7 @@ def get_active_key_for_clerk_user(clerk_user_id: str) -> Optional[Dict[str, Any]
             """
             SELECT * FROM api_keys
             WHERE clerk_user_id = ? AND disabled_at IS NULL
+              AND scopes NOT LIKE '%pdf.sign.org%'
             ORDER BY id DESC LIMIT 1
             """,
             (clerk_user_id,),
@@ -524,8 +537,17 @@ class CreateKeyRequest(BaseModel):
         default=None,
         description=(
             "RBAC scopes for this key. Omit for full access ('*'). "
-            "Valid: pdf, pdf.read, pdf.write, pdf.sign, convert, image, video. "
-            "Example: ['pdf.sign'] mints a sign-only key."
+            "Valid: pdf, pdf.read, pdf.write, pdf.sign, pdf.sign.org, convert, image, video. "
+            "Example: ['pdf.sign'] mints a sign-only key. 'pdf.sign.org' (sign as "
+            "Champions Group) is only ever granted when listed by name."
+        ),
+    )
+    clerk_user_id: Optional[str] = Field(
+        default=None,
+        max_length=64,
+        description=(
+            "Bind the key to this Clerk user. For 'pdf.sign.org' keys the user's "
+            "server-set role (public_metadata.champdf_sign_role) is checked on every call."
         ),
     )
 
@@ -560,7 +582,10 @@ class KeySummary(BaseModel):
 def create_key_endpoint(req: CreateKeyRequest) -> Dict[str, Any]:
     try:
         return create_key(
-            label=req.label, monthly_quota=req.monthly_quota, scopes=req.scopes
+            label=req.label,
+            monthly_quota=req.monthly_quota,
+            scopes=req.scopes,
+            clerk_user_id=req.clerk_user_id,
         )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
@@ -1484,6 +1509,146 @@ async def v1_pdf_sign(
         raise HTTPException(status_code=422, detail=str(e))
     _meter(key, "pdf/sign", started)
     return _stream_pdf(out, "signed.pdf")
+
+
+def _org_sender_for_key(key: Dict[str, Any]):
+    """The person (or IT-issued key) applying the Champions Group signature.
+
+    A key bound to a Clerk user acts as that user, with the role read live
+    from Clerk's server-set public_metadata and the sender email-domain rule
+    applied, exactly like the Sign PDF page. A key with no user was minted
+    by IT with the admin token, which can already sign, so it acts as admin
+    and is named by its label in the signature and the audit trail.
+    """
+    from clerk_auth import fetch_user
+    from sign.auth import ROLE_RANK, Sender, sender_domains
+
+    uid = key.get("clerk_user_id")
+    if not uid:
+        return Sender(
+            user_id=f"apikey:{key['id']}",
+            email=None,
+            name=f"API key #{key['id']} ({key.get('label') or 'unlabelled'})",
+            org_id=None,
+            role="admin",
+            server_role="admin",
+        )
+    user = fetch_user(uid)
+    if user is None:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Could not confirm this key's owner with Clerk (CLERK_SECRET_KEY unset or "
+                "Clerk unreachable), so group signing is refused."
+            ),
+        )
+    if user.get("banned") or user.get("locked"):
+        raise HTTPException(status_code=403, detail="This key's owner is banned or locked in Clerk.")
+    meta = user.get("public_metadata") or {}
+    role = meta.get("champdf_sign_role") if isinstance(meta, dict) else None
+    role = role if isinstance(role, str) and role in ROLE_RANK else "member"
+    # Only the primary address, and only once Clerk has verified it.
+    primary = user.get("primary_email_address_id")
+    email = None
+    for entry in user.get("email_addresses") or []:
+        status = ((entry.get("verification") or {}).get("status")) if isinstance(entry, dict) else None
+        if primary and entry.get("id") == primary and status == "verified":
+            email = (entry.get("email_address") or "").lower() or None
+    domains = sender_domains()
+    if domains and (not email or email.rsplit("@", 1)[-1] not in domains):
+        raise HTTPException(status_code=403, detail="This key's owner is not on an allowed email domain for signing.")
+    name = " ".join(p for p in (user.get("first_name"), user.get("last_name")) if p).strip()
+    return Sender(
+        user_id=str(uid),
+        email=email,
+        name=name or (email or "").split("@")[0] or "ChampPDF user",
+        org_id=None,
+        role=role,
+        server_role=role,
+    )
+
+
+@router.post(
+    "/pdf/sign-org",
+    summary="Sign a PDF as Champions Group, with an audit certificate (admin keys only)",
+    description=(
+        "Signs with the server-held Champions Group certificate (PAdES). Before "
+        "signing, a certificate-of-completion page is appended (document hash, "
+        "certificate, who applied it, IP, client, time), so the signature covers "
+        "the audit trail. lock=true makes it a certification signature that allows "
+        "no later changes. timestamp=true adds an RFC 3161 timestamp from the "
+        "configured TSA. Needs a key with the explicit 'pdf.sign.org' scope; a key "
+        "bound to a person also needs that person's server-set admin role."
+    ),
+)
+async def v1_pdf_sign_org(
+    request: Request,
+    file: UploadFile = File(..., description="PDF to sign"),
+    page: int = Form(-1, description="Page for the visible signature (1-based; -1 = last page of the document)"),
+    x: float = Form(340.0, description="Signature box: left, PDF points (origin bottom-left)"),
+    y: float = Form(60.0, description="Signature box: bottom, PDF points"),
+    width: float = Form(200.0, ge=60, le=600),
+    height: float = Form(70.0, ge=30, le=400),
+    reason: Optional[str] = Form(None, max_length=160),
+    location: Optional[str] = Form(None, max_length=120),
+    timestamp: bool = Form(True, description="Add an RFC 3161 trusted timestamp"),
+    lock: bool = Form(True, description="Certify: no changes allowed after signing"),
+    audit_page: bool = Form(True, description="Append the certificate-of-completion page"),
+    key: Dict[str, Any] = Depends(scoped("pdf.sign.org")),
+):
+    from sign import org_sign
+
+    started = time.monotonic()
+    pdf_bytes = await _read_pdf_upload(file)
+    sender = _org_sender_for_key(key)
+    client = request.headers.get("x-champdf-client") or request.headers.get("user-agent")
+    # Behind Cloudflare the caller's address is CF-Connecting-IP. Otherwise
+    # take the right-most X-Forwarded-For hop, the one our own proxy added;
+    # entries to its left are whatever the caller sent.
+    cf_ip = (request.headers.get("cf-connecting-ip") or "").strip()[:64]
+    hops = [h.strip() for h in (request.headers.get("x-forwarded-for") or "").split(",") if h.strip()]
+    peer = request.client.host if request.client else None
+    if cf_ip:
+        client_ip = f"{cf_ip} (from Cloudflare)"
+    elif hops:
+        client_ip = f"{hops[-1][:64]} (from proxy)"
+    else:
+        client_ip = peer
+    try:
+        out, summary = await org_sign.sign_with_audit(
+            pdf_bytes,
+            file.filename or "document.pdf",
+            {"page": float(page), "x": x, "y": y, "width": width, "height": height},
+            sender,
+            reason=reason,
+            location=location,
+            timestamp=timestamp,
+            lock=lock,
+            audit_page=audit_page,
+            auth_method=f"API key #{key['id']} ({key.get('label') or 'unlabelled'})",
+            client_ip=client_ip,
+            client=client,
+        )
+    except org_sign.OrgSignError as e:
+        _meter(key, "pdf/sign-org", started, e.status)
+        raise HTTPException(status_code=e.status, detail=str(e))
+    except Exception:  # noqa: BLE001
+        logger.exception("v1 org-sign failed")
+        _meter(key, "pdf/sign-org", started, 500)
+        raise HTTPException(status_code=500, detail="Signing failed on the server.")
+    _meter(key, "pdf/sign-org", started)
+    headers = {
+        "X-ChamPDF-Audit-Id": summary["audit_id"],
+        "X-ChamPDF-Sha256-Received": summary["sha256_received"],
+        "X-ChamPDF-Sha256-Signed": summary["sha256_signed"],
+        "X-ChamPDF-Audit-Page": "added" if summary["audit_page"] else f"skipped: {summary['audit_page_skipped_reason']}",
+        "X-ChamPDF-Certified": "true" if summary["certified"] else "false",
+        "X-ChamPDF-Timestamp": summary["timestamp_authority"] or "none",
+        "X-ChamPDF-Certificate-Sha256": summary["certificate_sha256"],
+        "X-ChamPDF-Self-Signed": "true" if summary["self_signed_certificate"] else "false",
+        "Access-Control-Expose-Headers": "X-ChamPDF-Audit-Id, X-ChamPDF-Sha256-Signed",
+    }
+    return _stream_pdf(out, "signed.pdf", extra_headers=headers)
 
 
 @router.post(

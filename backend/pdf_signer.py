@@ -14,11 +14,15 @@ needs only the PDF. Heavy/blocking pyHanko work runs in a worker thread.
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
+import re
 import tempfile
 from io import BytesIO
 from pathlib import Path
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 
 class SignError(Exception):
@@ -99,6 +103,43 @@ def _signature_card(
     return img
 
 
+def _open_pdf(cls, pdf_bytes: bytes):
+    """Open the PDF with pyHanko's reader or incremental writer (`cls`).
+
+    Strict parsing first. Pillow's PDF writer and some scanners put
+    generation 65536 on the xref free-list head (object 0), which pyHanko's
+    strict reader refuses although the file is otherwise fine. For that one
+    error only, retry in lenient mode. A signing update is still incremental,
+    so any signature already on the file keeps its byte range.
+
+    Lenient mode also turns off pyHanko's refusal of hybrid cross-reference
+    files (a file that shows different content in different viewers), so
+    check that here ourselves and refuse such files in both modes.
+    """
+    from pyhanko.pdf_utils.misc import PdfStrictReadError
+
+    try:
+        return cls(BytesIO(pdf_bytes))
+    except PdfStrictReadError as e:
+        if not _is_free_head_generation_quirk(str(e)):
+            raise
+        logger.info("strict PDF read failed (%s); retrying in lenient mode", e)
+    opened = cls(BytesIO(pdf_bytes), strict=False)
+    reader = getattr(opened, "prev", None) or opened
+    if reader.xrefs.hybrid_xrefs_present:
+        raise SignError(
+            "This PDF has hybrid cross-reference sections, which can make it show "
+            "different content in different viewers. Re-save it (print to PDF) and try again."
+        )
+    return opened
+
+
+def _is_free_head_generation_quirk(message: str) -> bool:
+    """pyHanko's message for a free-list head (object 0) whose generation is
+    above 65535, e.g. 'Illegal generation 65536 for object ID 0.'"""
+    return bool(re.fullmatch(r"Illegal generation \d+ for object ID 0\.?", message.strip()))
+
+
 def _sign_sync(
     pdf_bytes: bytes,
     p12_path: str,
@@ -111,6 +152,7 @@ def _sign_sync(
     page: int = 1,
     box: Optional[tuple] = None,
     signature_name: Optional[str] = None,
+    certify: bool = False,
 ) -> bytes:
     from pyhanko.sign import signers, fields, timestamps
     from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
@@ -130,9 +172,13 @@ def _sign_sync(
         reason=reason or None,
         location=location or None,
         subfilter=fields.SigSeedSubFilter.PADES,
+        # certify=True: a certification (DocMDP) signature that allows no
+        # further changes, so any later edit shows as a violation in Acrobat
+        # and in verify_pdf (docmdp_ok False).
+        **({"certify": True, "docmdp_permissions": fields.MDPPerm.NO_CHANGES} if certify else {}),
     )
 
-    w = IncrementalPdfFileWriter(BytesIO(pdf_bytes))
+    w = _open_pdf(IncrementalPdfFileWriter, pdf_bytes)
 
     stamp_style = None
     if visible:
@@ -208,7 +254,7 @@ def _verify_sync(pdf_bytes: bytes) -> dict:
     from pyhanko.sign.validation import validate_pdf_signature
     from pyhanko_certvalidator import ValidationContext
 
-    reader = PdfFileReader(BytesIO(pdf_bytes))
+    reader = _open_pdf(PdfFileReader, pdf_bytes)
     # No external fetching / no trust roots: we report cryptographic integrity
     # and signer identity, not chain trust (which needs a configured trust store).
     vc = ValidationContext(allow_fetching=False)
@@ -222,6 +268,22 @@ def _verify_sync(pdf_bytes: bytes) -> dict:
             entry["intact"] = bool(getattr(status, "intact", False))
             entry["valid"] = bool(getattr(status, "valid", False))
             entry["coverage"] = str(getattr(status, "coverage", ""))
+            # Tamper evidence. docmdp_ok is False when a later revision broke
+            # the certification lock; modification_level says what changed
+            # after this signature (NONE, LTA_UPDATES, FORM_FILLING,
+            # ANNOTATIONS, OTHER).
+            entry["docmdp_ok"] = getattr(status, "docmdp_ok", None)
+            level = getattr(status, "modification_level", None)
+            entry["modification_level"] = getattr(level, "name", None)
+            entry["certified"] = getattr(sig, "docmdp_level", None) is not None
+            # Adding a countersignature or filling a form field is
+            # FORM_FILLING and normal; annotations or other edits, a broken
+            # certification lock, or changed bytes are not.
+            entry["changed_after_signing"] = (
+                not entry["intact"]
+                or entry["docmdp_ok"] is False
+                or getattr(level, "name", None) in ("ANNOTATIONS", "OTHER")
+            )
             cert = getattr(status, "signing_cert", None)
             if cert is not None:
                 try:
@@ -251,6 +313,7 @@ async def sign_pdf(
     page: int = 1,
     box: Optional[tuple] = None,
     signature_name: Optional[str] = None,
+    certify: bool = False,
 ) -> bytes:
     """Sign a PDF (PAdES, optional TSA timestamp) → signed PDF bytes.
 
@@ -280,6 +343,7 @@ async def sign_pdf(
                 page,
                 box,
                 signature_name,
+                certify,
             )
         except SignError:
             raise

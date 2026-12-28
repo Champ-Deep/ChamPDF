@@ -7,6 +7,7 @@ natively.
 What you get — **document tools** (the enterprise surface):
 
 - **`champdf_sign_pdf`** — compliance-grade digital signature (PAdES via pyHanko) with your .p12/.pfx cert, optional trusted timestamp. _"sign this contract with our company cert"_.
+- **`champdf_sign_pdf_as_champions_group`**: sign with the Champions Group certificate held on the server. Appends a certificate-of-completion page (document SHA-256, certificate, who, IP, client, time) before signing, certifies the document so later edits are reported, and adds an RFC 3161 timestamp. Needs a key with the `pdf.sign.org` scope (see below).
 - **`champdf_verify_pdf_signature`** — integrity/signer/timestamp report for a signed PDF.
 - **`champdf_merge_pdfs` / `champdf_split_pdf` / `champdf_delete_pdf_pages` / `champdf_rotate_pdf`** — assemble and reorganize documents.
 - **`champdf_compress_pdf`** — shrink PDFs (never returns a bigger file).
@@ -38,7 +39,26 @@ nothing else — out-of-scope calls return a structured `insufficient_scope`
 error the agent can relay. Mint scoped keys via
 `POST /api/v1/admin/keys {"label": "sign-bot", "scopes": ["pdf.sign"]}`.
 
-## Setup
+## Signing as Champions Group
+
+`champdf_sign_pdf_as_champions_group` uses the company certificate that IT
+installs on the backend (see `docs/sign/org-signing.md`). It needs an API key
+with the `pdf.sign.org` scope, which is never included in `*`, `pdf` or
+`pdf.sign` keys. IT mints one per person:
+
+```bash
+curl -X POST "$CHAMPDF_API_BASE_URL/api/v1/admin/keys" \
+  -H "X-Admin-Token: $CHAMPDF_ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"label": "Champ (group signing)", "scopes": ["pdf.sign.org", "pdf.read"], "clerk_user_id": "user_..."}'
+```
+
+With `clerk_user_id`, every call checks that person's Clerk role
+(`public_metadata.champdf_sign_role` = `admin` or `superadmin`) and email
+domain, so removing the role in Clerk stops the key within a minute. The
+backend needs `CLERK_SECRET_KEY` for that check. Use this key only in a local
+(stdio) MCP on that person's machine. The hosted HTTP server refuses this tool
+unless `CHAMPDF_MCP_AUTH_TOKEN` is set.
+
 
 You need:
 
