@@ -10,8 +10,11 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { registerAllTools, MCP_VERSION } from './tools.js';
+import { enableAnalytics, flushOnExit } from './analytics.js';
 
 const server = new McpServer({ name: 'champdf', version: MCP_VERSION });
+enableAnalytics(server);
+flushOnExit(true);
 registerAllTools(server);
 
 await server.connect(new StdioServerTransport());
