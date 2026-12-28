@@ -187,6 +187,21 @@ jobs:
         if: always()
         continue-on-error: true
         run: python scripts/smoke/browser_walk.py http://127.0.0.1:3130 browser-walk.json
+      # Artifact downloads need a GitHub session; the job log does not, so the
+      # UI screenshots are also printed as small base64 JPEGs for review.
+      - name: Print screenshots to the log
+        if: always()
+        run: |
+          pip install pillow >/dev/null
+          python - <<'PY'
+          import base64, io, pathlib
+          from PIL import Image
+          for p in sorted(pathlib.Path("scripts/smoke/out/ui").glob("*.png")):
+              im = Image.open(p).convert("RGB")
+              im.thumbnail((900, 1400))
+              buf = io.BytesIO(); im.save(buf, "JPEG", quality=62)
+              print(f"=====SHOT {p.name}"); print(base64.b64encode(buf.getvalue()).decode()); print("=====END")
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
