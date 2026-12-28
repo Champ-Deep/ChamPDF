@@ -523,7 +523,7 @@ function initDrawPad() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.strokeStyle = createState.color;
-    ctx.lineWidth = 2.5 * DEVICE_PIXEL_RATIO;
+    ctx.lineWidth = 3 * DEVICE_PIXEL_RATIO;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
@@ -622,15 +622,64 @@ function renderPreview() {
   ctx.fillText(displayName, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
 }
 
+/**
+ * Trims the empty space around a drawing, so a placed signature fills its
+ * box instead of sitting small in a wide, mostly blank image.
+ */
+function cropToInk(canvas: HTMLCanvasElement): HTMLCanvasElement {
+  const ctx = canvas.getContext('2d');
+  if (!ctx || !canvas.width || !canvas.height) return canvas;
+  const { width, height } = canvas;
+  const data = ctx.getImageData(0, 0, width, height)?.data;
+  if (!data) return canvas;
+  let minX = width,
+    minY = height,
+    maxX = -1,
+    maxY = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] > 8) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < 0) return canvas;
+  const pad = 6 * DEVICE_PIXEL_RATIO;
+  minX = Math.max(0, minX - pad);
+  minY = Math.max(0, minY - pad);
+  maxX = Math.min(width - 1, maxX + pad);
+  maxY = Math.min(height - 1, maxY + pad);
+  const out = document.createElement('canvas');
+  out.width = maxX - minX + 1;
+  out.height = maxY - minY + 1;
+  out
+    .getContext('2d')
+    ?.drawImage(
+      canvas,
+      minX,
+      minY,
+      out.width,
+      out.height,
+      0,
+      0,
+      out.width,
+      out.height
+    );
+  return out;
+}
+
 async function saveNewSignature() {
   let blob: Blob;
   let name: string;
   let styleId: string;
   if (createState.mode === 'draw') {
     if (!createState.hasInk) return;
-    const canvas = document.getElementById(
-      'sig-draw-canvas'
-    ) as HTMLCanvasElement;
+    const canvas = cropToInk(
+      document.getElementById('sig-draw-canvas') as HTMLCanvasElement
+    );
     blob = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(
         (b) => (b ? resolve(b) : reject(new Error('Failed to create blob'))),
