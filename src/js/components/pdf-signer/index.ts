@@ -159,6 +159,11 @@ export class PDFSigner {
     return this.existingSignatures;
   }
 
+  /** Fields the user has placed in this session (signatures, text, dates...). */
+  get fieldCount(): number {
+    return this.state.annotations.length;
+  }
+
   async loadPDF(file: File) {
     this.file = file;
     const bytes = new Uint8Array(await file.arrayBuffer());

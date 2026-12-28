@@ -8,10 +8,12 @@
 name: Test
 
 on:
+  # Every branch push runs the suite, so work is checked before a PR exists.
+  # A same-repo PR then reuses those results; pull_request runs only for forks
+  # (see the `if` on the first jobs), so nothing runs twice.
   push:
     branches:
-      - main
-      - "v2-consolidation"
+      - "**"
   pull_request:
   workflow_dispatch:
 
@@ -25,6 +27,7 @@ env:
 jobs:
   frontend:
     name: Frontend — typecheck, tests, lint
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -62,6 +65,7 @@ jobs:
 
   backend:
     name: Backend — pytest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -103,6 +107,7 @@ jobs:
   # scripts/smoke/known_failures.txt; anything else fails the job.
   tool-smoke-build:
     name: Tool smoke, build
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -150,6 +155,46 @@ jobs:
         with:
           name: smoke-${{ matrix.shard }}
           path: smoke-${{ matrix.shard }}.json
+
+  # The fixes this branch makes, checked in a real browser at 390, 768 and
+  # 1440 px, plus the browser walk (overflow, console errors, touch targets,
+  # focus, axe) over home, Sign and 20 tools. Screenshots are uploaded so a
+  # person can look. ui_checks failing fails the job; the walk is a report.
+  ui-checks:
+    name: UI checks and screenshots
+    needs: tool-smoke-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          pip install playwright pymupdf
+          python -m playwright install --with-deps chromium
+      - name: UI checks
+        run: |
+          python scripts/smoke/serve_dist.py 3130 dist &
+          sleep 2
+          python scripts/smoke/ui_checks.py http://127.0.0.1:3130 ui-checks.json
+      - name: Browser walk (report only)
+        if: always()
+        continue-on-error: true
+        run: python scripts/smoke/browser_walk.py http://127.0.0.1:3130 browser-walk.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-screenshots
+          path: |
+            ui-checks.json
+            browser-walk.json
+            scripts/smoke/out/
 
   # The same smoke with the backend up, for the tools that call /api/. No
   # secrets: the table tools and remove-bg run locally on the runner (rembg

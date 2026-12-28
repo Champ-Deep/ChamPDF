@@ -65,12 +65,17 @@ interface CreateState {
   name: string;
   selectedStyle: string;
   color: string;
+  // 'type' renders the name in a script font; 'draw' keeps what was drawn.
+  mode: 'type' | 'draw';
+  hasInk: boolean;
 }
 
 const createState: CreateState = {
   name: '',
   selectedStyle: 'dancing',
   color: '#1a365d',
+  mode: 'type',
+  hasInk: false,
 };
 
 let selectedSignatureId: string | null = null;
@@ -168,7 +173,8 @@ export function initSignatureLibraryModal() {
 }
 
 export function openSignatureLibrary(
-  callback?: (imageUrl: string) => void
+  callback?: (imageUrl: string) => void,
+  opts: { tab?: 'saved' | 'create' } = {}
 ): void {
   initSignatureLibraryModal();
   const modal = document.getElementById('signature-library-modal')!;
@@ -183,7 +189,8 @@ export function openSignatureLibrary(
       : null;
   modal.classList.remove('hidden');
   document.getElementById('close-signature-library')?.focus();
-  switchToTab('saved');
+  // "Create New" opens on Create; with nothing saved yet there is nothing to pick.
+  switchToTab(opts.tab ?? (getSignatures().length ? 'saved' : 'create'));
   renderSignaturesList();
   createIcons({ icons });
 }
@@ -312,7 +319,10 @@ function updateCreateButtonState() {
     'signature-library-use'
   ) as HTMLButtonElement;
   if (useBtn && useBtn.textContent === 'Save Signature') {
-    useBtn.disabled = createState.name.trim().length === 0;
+    useBtn.disabled =
+      createState.mode === 'draw'
+        ? !createState.hasInk
+        : createState.name.trim().length === 0;
   }
 }
 
@@ -323,6 +333,22 @@ function initCreatePanel() {
   // Build create panel HTML
   panel.innerHTML = `
     <div class="space-y-4">
+      <div class="flex gap-2" role="group" aria-label="How to make the signature">
+        <button type="button" id="sig-mode-type" aria-pressed="true" class="sig-mode-btn flex-1 min-h-11 rounded-lg border-2 border-orange-500 bg-gray-700 text-white text-sm">Type</button>
+        <button type="button" id="sig-mode-draw" aria-pressed="false" class="sig-mode-btn flex-1 min-h-11 rounded-lg border-2 border-gray-600 bg-gray-800 text-gray-300 text-sm">Draw</button>
+      </div>
+
+      <!-- Draw -->
+      <div id="sig-draw-fields" class="hidden space-y-2">
+        <label for="sig-draw-canvas" class="block text-sm font-medium text-gray-300">Draw your signature</label>
+        <canvas id="sig-draw-canvas" tabindex="0" aria-label="Signature drawing area" class="w-full rounded-lg bg-white" style="height: 160px; touch-action: none; cursor: crosshair;"></canvas>
+        <div class="flex items-center justify-between gap-3">
+          <input type="text" id="sig-draw-name" placeholder="Name for this signature (optional)" class="flex-1 px-3 py-2 bg-gray-700 border border-gray-600 rounded-lg text-white text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-500">
+          <button type="button" id="sig-draw-clear" class="min-h-11 px-3 text-sm text-gray-300 hover:text-white">Clear</button>
+        </div>
+      </div>
+
+      <div id="sig-type-fields" class="space-y-4">
       <!-- Name Input -->
       <div>
         <label for="sig-name-input" class="block text-sm font-medium text-gray-300 mb-2">Your Name</label>
@@ -342,6 +368,8 @@ function initCreatePanel() {
         </div>
       </div>
 
+      </div>
+
       <!-- Color Selection -->
       <div>
         <label class="block text-sm font-medium text-gray-300 mb-2">Signature Color</label>
@@ -356,7 +384,7 @@ function initCreatePanel() {
       </div>
 
       <!-- Preview -->
-      <div>
+      <div id="sig-preview-wrap">
         <label class="block text-sm font-medium text-gray-300 mb-2">Preview</label>
         <div class="bg-gray-900 rounded-lg p-4">
           <canvas id="sig-preview-canvas" class="w-full" style="height: 80px;"></canvas>
@@ -409,10 +437,128 @@ function initCreatePanel() {
     });
   });
 
+  panel
+    .querySelector('#sig-mode-type')
+    ?.addEventListener('click', () => setCreateMode('type'));
+  panel
+    .querySelector('#sig-mode-draw')
+    ?.addEventListener('click', () => setCreateMode('draw'));
+  initDrawPad();
+
   // Initial render
   updateStyleSelection();
   updateColorSelection();
   renderPreview();
+}
+
+function setCreateMode(mode: 'type' | 'draw') {
+  createState.mode = mode;
+  for (const [id, on] of [
+    ['sig-mode-type', mode === 'type'],
+    ['sig-mode-draw', mode === 'draw'],
+  ] as const) {
+    const btn = document.getElementById(id);
+    if (!btn) continue;
+    btn.setAttribute('aria-pressed', String(on));
+    btn.classList.toggle('border-orange-500', on);
+    btn.classList.toggle('bg-gray-700', on);
+    btn.classList.toggle('text-white', on);
+    btn.classList.toggle('border-gray-600', !on);
+    btn.classList.toggle('bg-gray-800', !on);
+    btn.classList.toggle('text-gray-300', !on);
+  }
+  document
+    .getElementById('sig-type-fields')
+    ?.classList.toggle('hidden', mode !== 'type');
+  document
+    .getElementById('sig-preview-wrap')
+    ?.classList.toggle('hidden', mode !== 'type');
+  document
+    .getElementById('sig-draw-fields')
+    ?.classList.toggle('hidden', mode !== 'draw');
+  if (mode === 'draw') sizeDrawCanvas();
+  updateCreateButtonState();
+}
+
+/** The drawing canvas keeps its bitmap at 3x so the saved PNG stays sharp. */
+function sizeDrawCanvas() {
+  const canvas = document.getElementById(
+    'sig-draw-canvas'
+  ) as HTMLCanvasElement | null;
+  if (!canvas) return;
+  if (canvas.width !== CANVAS_WIDTH * DEVICE_PIXEL_RATIO) {
+    canvas.width = CANVAS_WIDTH * DEVICE_PIXEL_RATIO;
+    canvas.height = CANVAS_HEIGHT * DEVICE_PIXEL_RATIO;
+  }
+}
+
+function clearDrawing() {
+  const canvas = document.getElementById(
+    'sig-draw-canvas'
+  ) as HTMLCanvasElement | null;
+  canvas?.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+  createState.hasInk = false;
+  updateCreateButtonState();
+}
+
+function initDrawPad() {
+  const canvas = document.getElementById(
+    'sig-draw-canvas'
+  ) as HTMLCanvasElement | null;
+  if (!canvas) return;
+  let drawing = false;
+  let last: { x: number; y: number } | null = null;
+
+  const point = (e: PointerEvent) => {
+    const r = canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - r.left) / (r.width || 1)) * canvas.width,
+      y: ((e.clientY - r.top) / (r.height || 1)) * canvas.height,
+    };
+  };
+  const stroke = (
+    from: { x: number; y: number },
+    to: { x: number; y: number }
+  ) => {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.strokeStyle = createState.color;
+    ctx.lineWidth = 2.5 * DEVICE_PIXEL_RATIO;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x, to.y);
+    ctx.stroke();
+  };
+
+  canvas.addEventListener('pointerdown', (e) => {
+    sizeDrawCanvas();
+    drawing = true;
+    last = point(e);
+    canvas.setPointerCapture?.(e.pointerId);
+    stroke(last, { x: last.x + 0.1, y: last.y + 0.1 });
+    if (!createState.hasInk) {
+      createState.hasInk = true;
+      updateCreateButtonState();
+    }
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drawing || !last) return;
+    const p = point(e);
+    stroke(last, p);
+    last = p;
+  });
+  const end = () => {
+    drawing = false;
+    last = null;
+  };
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
+  canvas.addEventListener('pointerleave', end);
+  document
+    .getElementById('sig-draw-clear')
+    ?.addEventListener('click', clearDrawing);
 }
 
 function updateStyleSelection() {
@@ -477,40 +623,64 @@ function renderPreview() {
 }
 
 async function saveNewSignature() {
-  if (!createState.name.trim()) return;
+  let blob: Blob;
+  let name: string;
+  let styleId: string;
+  if (createState.mode === 'draw') {
+    if (!createState.hasInk) return;
+    const canvas = document.getElementById(
+      'sig-draw-canvas'
+    ) as HTMLCanvasElement;
+    blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error('Failed to create blob'))),
+        'image/png',
+        1.0
+      );
+    });
+    name =
+      (
+        document.getElementById('sig-draw-name') as HTMLInputElement | null
+      )?.value.trim() || 'Drawn signature';
+    styleId = 'drawn';
+  } else {
+    if (!createState.name.trim()) return;
 
-  const style = SIGNATURE_STYLES.find(
-    (s) => s.id === createState.selectedStyle
-  );
-  if (!style) return;
-
-  await document.fonts.load(`48px "${style.fontFamily}"`);
-
-  // Generate PNG blob
-  const exportCanvas = document.createElement('canvas');
-  renderSignatureCanvas(
-    exportCanvas,
-    createState.name,
-    style.fontFamily,
-    createState.color
-  );
-
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    exportCanvas.toBlob(
-      (b) => {
-        if (b) resolve(b);
-        else reject(new Error('Failed to create blob'));
-      },
-      'image/png',
-      1.0
+    const style = SIGNATURE_STYLES.find(
+      (s) => s.id === createState.selectedStyle
     );
-  });
+    if (!style) return;
+
+    await document.fonts.load(`48px "${style.fontFamily}"`);
+
+    // Generate PNG blob
+    const exportCanvas = document.createElement('canvas');
+    renderSignatureCanvas(
+      exportCanvas,
+      createState.name,
+      style.fontFamily,
+      createState.color
+    );
+
+    blob = await new Promise<Blob>((resolve, reject) => {
+      exportCanvas.toBlob(
+        (b) => {
+          if (b) resolve(b);
+          else reject(new Error('Failed to create blob'));
+        },
+        'image/png',
+        1.0
+      );
+    });
+    name = createState.name;
+    styleId = createState.selectedStyle;
+  }
 
   const signatures = getSignatures();
   const signature: SavedSignature = {
     id: crypto.randomUUID(),
-    name: createState.name,
-    style: createState.selectedStyle,
+    name,
+    style: styleId,
     color: createState.color,
     createdAt: Date.now(),
     isDefault: signatures.length === 0,
@@ -524,7 +694,19 @@ async function saveNewSignature() {
     'sig-name-input'
   ) as HTMLInputElement;
   if (nameInput) nameInput.value = '';
+  const drawName = document.getElementById(
+    'sig-draw-name'
+  ) as HTMLInputElement | null;
+  if (drawName) drawName.value = '';
+  clearDrawing();
   renderPreview();
+
+  // Opened from the signing editor: place the new signature straight away.
+  if (onSelectCallback) {
+    onSelectCallback(URL.createObjectURL(blob));
+    document.getElementById('close-signature-library')?.click();
+    return;
+  }
 
   // Switch to saved tab and refresh
   switchToTab('saved');

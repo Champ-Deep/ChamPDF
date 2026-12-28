@@ -228,6 +228,15 @@ async function handleSave() {
     return;
   }
 
+  if (signer.fieldCount === 0) {
+    // Saving now would hand back the same file and call it signed.
+    showAlert(
+      'Nothing to save yet',
+      'Add a signature or another field to the page first, then save.'
+    );
+    return;
+  }
+
   showLoader('Saving signed PDF...');
 
   try {

@@ -363,11 +363,14 @@ export class SignerToolbar {
     this.container
       .querySelector('#add-new-signature')
       ?.addEventListener('click', () => {
-        openSignatureLibrary((imageUrl) => {
-          // When a new signature is created/selected, add it
-          void this.refresh();
-          this.callbacks.onAddAnnotation('signature', { imageUrl });
-        });
+        openSignatureLibrary(
+          (imageUrl) => {
+            // When a new signature is created/selected, add it
+            void this.refresh();
+            this.callbacks.onAddAnnotation('signature', { imageUrl });
+          },
+          { tab: 'create' }
+        );
       });
 
     this.container
