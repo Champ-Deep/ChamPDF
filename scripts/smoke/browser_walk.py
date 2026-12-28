@@ -91,6 +91,12 @@ def walk(browser, route: str, width: int, axe: str) -> dict:
     errors: list[str] = []
     page.on("console", lambda m: m.type == "error" and errors.append(m.text[:160]))
     page.on("pageerror", lambda e: errors.append("pageerror: " + str(e)[:160]))
+    # Name the address behind "Failed to load resource" so a 404 can be traced.
+    page.on(
+        "response",
+        lambda r: r.status >= 400
+        and errors.append(f"http {r.status}: {r.url.replace(BASE, '')[:120]}"),
+    )
     problems: list[str] = []
     try:
         page.goto(BASE + route, wait_until="load", timeout=30_000)
