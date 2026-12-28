@@ -8,10 +8,12 @@
 name: Test
 
 on:
+  # Every branch push runs the suite, so work is checked before a PR exists.
+  # A same-repo PR then reuses those results; pull_request runs only for forks
+  # (see the `if` on the first jobs), so nothing runs twice.
   push:
     branches:
-      - main
-      - "v2-consolidation"
+      - "**"
   pull_request:
   workflow_dispatch:
 
@@ -25,6 +27,7 @@ env:
 jobs:
   frontend:
     name: Frontend — typecheck, tests, lint
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -43,6 +46,11 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
+      - name: Typecheck mcp and cloudflare/containers (own tsconfigs)
+        run: |
+          (cd mcp && npm ci --no-audit --no-fund && npx tsc --noEmit -p .)
+          (cd cloudflare/containers && npm ci --no-audit --no-fund && npx tsc --noEmit -p .)
+
       - name: Test
         run: npx vitest run
 
@@ -57,11 +65,12 @@ jobs:
 
   backend:
     name: Backend — pytest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
@@ -92,3 +101,155 @@ jobs:
         run: |
           python -m coverage run --source=backend/sign -m pytest backend/tests/ -q
           python -m coverage report --include="backend/sign/*"
+  # Every file tool page in a real browser against the production build:
+  # each generated input (valid, empty, corrupt, locked, 300 pages) must end in
+  # a download or a readable message. Known, explained failures are listed in
+  # scripts/smoke/known_failures.txt; anything else fails the job.
+  tool-smoke-build:
+    name: Tool smoke, build
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          retention-days: 1
+
+  tool-smoke:
+    name: Tool smoke, shard ${{ matrix.shard }} of 4
+    needs: tool-smoke-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          pip install playwright pymupdf pillow python-docx python-pptx cryptography
+          python -m playwright install --with-deps chromium
+      - name: Smoke
+        run: |
+          python scripts/smoke/serve_dist.py 3130 dist &
+          sleep 2
+          SMOKE_SHARD=${{ matrix.shard }}/4 python scripts/smoke/tool_smoke.py http://127.0.0.1:3130 smoke-${{ matrix.shard }}.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ matrix.shard }}
+          path: smoke-${{ matrix.shard }}.json
+
+  # The fixes this branch makes, checked in a real browser at 390, 768 and
+  # 1440 px, plus the browser walk (overflow, console errors, touch targets,
+  # focus, axe) over home, Sign and 20 tools. Screenshots are uploaded so a
+  # person can look. ui_checks failing fails the job; the walk is a report.
+  ui-checks:
+    name: UI checks and screenshots
+    needs: tool-smoke-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          pip install playwright pymupdf
+          python -m playwright install --with-deps chromium
+      - name: UI checks
+        run: |
+          python scripts/smoke/serve_dist.py 3130 dist &
+          sleep 2
+          python scripts/smoke/ui_checks.py http://127.0.0.1:3130 ui-checks.json
+      - name: Browser walk (report only)
+        if: always()
+        continue-on-error: true
+        run: python scripts/smoke/browser_walk.py http://127.0.0.1:3130 browser-walk.json
+      # Artifact downloads need a GitHub session; the job log does not, so the
+      # UI screenshots are also printed as small base64 JPEGs for review.
+      - name: Print screenshots to the log
+        if: always()
+        run: |
+          pip install pillow >/dev/null
+          python - <<'PY'
+          import base64, io, pathlib
+          from PIL import Image
+          for p in sorted(pathlib.Path("scripts/smoke/out/ui").glob("*.png")):
+              im = Image.open(p).convert("RGB")
+              im.thumbnail((900, 1400))
+              buf = io.BytesIO(); im.save(buf, "JPEG", quality=62)
+              print(f"=====SHOT {p.name}"); print(base64.b64encode(buf.getvalue()).decode()); print("=====END")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-screenshots
+          path: |
+            ui-checks.json
+            browser-walk.json
+            scripts/smoke/out/
+
+  # The same smoke with the backend up, for the tools that call /api/. No
+  # secrets: the table tools and remove-bg run locally on the runner (rembg
+  # downloads its public model on first use). upscale-image and
+  # remove-image-watermark pass locally too (43 s and 30 s on an M-series Mac)
+  # but would sit at the 60 s smoke limit on a CI runner, so they are left out.
+  tool-smoke-server:
+    name: Tool smoke, server tools
+    needs: tool-smoke-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install "setuptools<81" wheel
+          pip install --no-build-isolation -r backend/requirements.txt
+          pip install playwright cryptography
+          python -m playwright install --with-deps chromium
+      - name: Smoke
+        run: |
+          mkdir -p "$RUNNER_TEMP/champdf"
+          (cd backend && CHAMPDF_DB_PATH="$RUNNER_TEMP/champdf/champdf.db" CHAMPDF_SIGN_DATA_DIR="$RUNNER_TEMP/champdf" python -m uvicorn main:app --host 127.0.0.1 --port 3131 &)
+          SMOKE_API_URL=http://127.0.0.1:3131 python scripts/smoke/serve_dist.py 3130 dist &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:3130/api/capabilities >/dev/null && break; sleep 2; done
+          SMOKE_BACKEND=1 python scripts/smoke/tool_smoke.py http://127.0.0.1:3130 smoke-server.json '^(extract-tables|pdf-to-csv|pdf-to-excel|remove-bg)$'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-server
+          path: smoke-server.json

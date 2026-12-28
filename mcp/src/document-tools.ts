@@ -538,11 +538,131 @@ export function registerDocumentTools(server: McpServer): void {
   );
 
   server.registerTool(
+    'champdf_sign_pdf_as_champions_group',
+    {
+      title: 'ChamPDF: Sign as Champions Group (certified, with audit page)',
+      description:
+        "Sign a PDF with the Champions Group company certificate held on the ChamPDF server (PAdES). Before signing, a certificate-of-completion page is appended (document SHA-256, certificate, who applied it, IP, client, time), so the signature covers the audit trail. lock=true certifies the document: any later change is reported by Acrobat and by champdf_verify_pdf_signature. timestamp=true adds an RFC 3161 trusted timestamp. Only works with an API key that has the 'pdf.sign.org' scope, issued by IT to an admin or super admin. Confirm with the user which document and page before calling: the signature speaks for the company.",
+      inputSchema: {
+        input_path: z.string().describe('Absolute path to the PDF to sign.'),
+        output_path: z.string().describe('Absolute path for the signed PDF.'),
+        page: z
+          .number()
+          .int()
+          .default(-1)
+          .describe(
+            'Page for the visible signature, 1-based; -1 = last page of the document (before the audit page).'
+          ),
+        x: z
+          .number()
+          .default(340)
+          .describe('Box left edge in PDF points (origin bottom-left).'),
+        y: z.number().default(60).describe('Box bottom edge in PDF points.'),
+        width: z.number().min(60).max(600).default(200),
+        height: z.number().min(30).max(400).default(70),
+        reason: z
+          .string()
+          .max(160)
+          .optional()
+          .describe("Why it is signed, e.g. 'Executed for Champions Group'."),
+        location: z
+          .string()
+          .max(120)
+          .optional()
+          .describe("e.g. 'Bengaluru, IN'."),
+        timestamp: z
+          .boolean()
+          .default(true)
+          .describe(
+            'Add an RFC 3161 trusted timestamp (needs the server to reach its TSA).'
+          ),
+        lock: z
+          .boolean()
+          .default(true)
+          .describe(
+            'Certify the document so no later changes are allowed. Must be false when the PDF already carries signatures.'
+          ),
+        audit_page: z
+          .boolean()
+          .default(true)
+          .describe(
+            'Append the certificate-of-completion page (skipped automatically on already-signed PDFs).'
+          ),
+      },
+    },
+    async ({
+      input_path,
+      output_path,
+      page,
+      x,
+      y,
+      width,
+      height,
+      reason,
+      location,
+      timestamp,
+      lock,
+      audit_page,
+    }) => {
+      try {
+        if (
+          process.env.CHAMPDF_MCP_TRANSPORT === 'http' &&
+          !process.env.CHAMPDF_MCP_AUTH_TOKEN
+        ) {
+          return fail(
+            new Error(
+              'Signing as Champions Group is turned off on this hosted MCP server because it has no CHAMPDF_MCP_AUTH_TOKEN, so anyone with its URL could use it. Run the MCP locally with your own key, or set the token.'
+            )
+          );
+        }
+        const form = new FormData();
+        await appendFileField(form, 'file', input_path, 'input.pdf');
+        form.append('page', String(page));
+        form.append('x', String(x));
+        form.append('y', String(y));
+        form.append('width', String(width));
+        form.append('height', String(height));
+        if (reason) form.append('reason', reason);
+        if (location) form.append('location', location);
+        form.append('timestamp', String(timestamp));
+        form.append('lock', String(lock));
+        form.append('audit_page', String(audit_page));
+        const res = await callApi('/api/v1/pdf/sign-org', {
+          method: 'POST',
+          multipart: form,
+        });
+        const h = (name: string) => res.headers.get(name) ?? 'unknown';
+        const { bytes } = await downloadToPath(res, resolve(output_path));
+        const selfSigned = h('x-champdf-self-signed') === 'true';
+        return ok(
+          [
+            `Signed ${input_path} as Champions Group. Wrote ${output_path} (${bytes.toLocaleString()} bytes).`,
+            `Audit ID: ${h('x-champdf-audit-id')}`,
+            `Audit page: ${h('x-champdf-audit-page')}`,
+            `Locked (certified): ${h('x-champdf-certified')}`,
+            `Trusted timestamp: ${h('x-champdf-timestamp')}`,
+            `SHA-256 as received: ${h('x-champdf-sha256-received')}`,
+            `SHA-256 signed file: ${h('x-champdf-sha256-signed')}`,
+            `Certificate SHA-256: ${h('x-champdf-certificate-sha256')}`,
+            selfSigned
+              ? 'Note: the certificate is self-signed, so Acrobat shows the signer as not yet trusted until the reader trusts it.'
+              : '',
+          ]
+            .filter(Boolean)
+            .join('\n')
+        );
+      } catch (err) {
+        return fail(err);
+      }
+    }
+  );
+
+  server.registerTool(
     'champdf_verify_pdf_signature',
     {
       title: 'ChamPDF — Verify PDF Signatures',
       description:
-        'Verify the digital signatures in a PDF. Returns a JSON report: integrity, signer identity, signing time, timestamp validity.',
+        'Verify the digital signatures in a PDF. Returns a JSON report per signature: intact (bytes unchanged), valid, certified, docmdp_ok, modification_level, changed_after_signing (true when anything was edited after signing), signer identity, signing time, timestamp.',
       inputSchema: {
         input_path: z.string().describe('Absolute path to the signed PDF.'),
       },

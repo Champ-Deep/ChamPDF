@@ -22,6 +22,14 @@ type Mupdf = typeof import('mupdf');
 let _mupdf: Mupdf | null = null;
 let _loading: Promise<Mupdf> | null = null;
 
+export const LOCKED_PDF_MESSAGE =
+  'This PDF is password-protected. Unlock it first with the Decrypt PDF tool, then try again.';
+
+/** Without the password mupdf reads empty text and writes a broken copy. */
+export function assertUnlocked(doc: { needsPassword(): boolean }): void {
+  if (doc.needsPassword()) throw new Error(LOCKED_PDF_MESSAGE);
+}
+
 async function loadMupdf(): Promise<Mupdf> {
   if (_mupdf) return _mupdf;
   if (!_loading) _loading = import('mupdf').then((m) => (_mupdf = m));
@@ -193,6 +201,219 @@ class MuDocument {
     return this._doc.saveToBuffer(saveOptsToString(options)).asUint8Array();
   }
 
+  // Optional content (layers). mupdf.js only exposes enable/disable by index,
+  // so add, delete and nesting edit /OCProperties directly (PDF 1.7, 8.11.4).
+  // Layers are identified by the xref of their OCG dictionary.
+
+  private ocProperties(create: boolean): any {
+    const root = this._doc.getTrailer().get('Root');
+    let props = root.get('OCProperties');
+    if (props.isNull()) {
+      if (!create) return null;
+      props = this._doc.newDictionary();
+      root.put('OCProperties', props);
+    }
+    if (props.get('OCGs').isNull()) props.put('OCGs', this._doc.newArray());
+    if (props.get('D').isNull()) props.put('D', this._doc.newDictionary());
+    const d = props.get('D');
+    for (const key of ['Order', 'ON', 'OFF'])
+      if (d.get(key).isNull()) d.put(key, this._doc.newArray());
+    return props;
+  }
+
+  /** Copy of `arr` without refs to `xref` (and without arrays left empty). */
+  private withoutRef(arr: any, xref: number): any {
+    const out = this._doc.newArray();
+    arr.forEach((item: any) => {
+      if (item.isArray()) {
+        const sub = this.withoutRef(item, xref);
+        if (sub.length) out.push(sub);
+      } else if (!(item.isIndirect() && item.asIndirect() === xref)) {
+        out.push(item);
+      }
+    });
+    return out;
+  }
+
+  getLayerConfig(): {
+    number: number;
+    xref: number;
+    text: string;
+    on: boolean;
+    locked: boolean;
+    depth: number;
+    parentXref: number;
+    displayOrder: number;
+  }[] {
+    const props = this.ocProperties(false);
+    if (!props) return [];
+    const d = props.get('D');
+    const refs = (arr: any) => {
+      const s = new Set<number>();
+      if (arr.isArray())
+        arr.forEach((o: any) => o.isIndirect() && s.add(o.asIndirect()));
+      return s;
+    };
+    const on = refs(d.get('ON'));
+    const off = refs(d.get('OFF'));
+    const locked = refs(d.get('Locked'));
+    const baseOff = d.get('BaseState').isName()
+      ? d.get('BaseState').asName() === 'OFF'
+      : false;
+    const placed = new Map<number, { depth: number; parent: number }>();
+    const walk = (arr: any, depth: number, parent: number) => {
+      let last = parent;
+      arr.forEach((item: any) => {
+        if (item.isArray()) walk(item, depth + 1, last);
+        else if (item.isIndirect() && !placed.has(item.asIndirect())) {
+          last = item.asIndirect();
+          placed.set(last, { depth, parent });
+        }
+      });
+    };
+    walk(d.get('Order'), 0, 0);
+    const ocgs: number[] = [];
+    props.get('OCGs').forEach((o: any) => {
+      if (o.isIndirect()) ocgs.push(o.asIndirect());
+    });
+    const ordered = [
+      ...[...placed.keys()].filter((x) => ocgs.includes(x)),
+      ...ocgs.filter((x) => !placed.has(x)),
+    ];
+    return ordered.map((xref, i) => {
+      const name = this._doc.newIndirect(xref).resolve().get('Name');
+      return {
+        number: xref,
+        xref,
+        text: name.isString() ? name.asString() : `Layer ${xref}`,
+        on: baseOff ? on.has(xref) : !off.has(xref),
+        locked: locked.has(xref),
+        depth: placed.get(xref)?.depth ?? 0,
+        parentXref: placed.get(xref)?.parent ?? 0,
+        displayOrder: i,
+      };
+    });
+  }
+
+  setLayerVisibility(xref: number, visible: boolean): void {
+    const d = this.ocProperties(true).get('D');
+    d.put('ON', this.withoutRef(d.get('ON'), xref));
+    d.put('OFF', this.withoutRef(d.get('OFF'), xref));
+    d.get(visible ? 'ON' : 'OFF').push(this._doc.newIndirect(xref));
+  }
+
+  addOCG(name: string): number {
+    return this.addOCGWithParent(name, 0);
+  }
+
+  /** New layer, nested under `parentXref` in the viewer's list (0 = top). */
+  addOCGWithParent(name: string, parentXref: number): number {
+    const props = this.ocProperties(true);
+    const ocg = this._doc.newDictionary();
+    ocg.put('Type', this._doc.newName('OCG'));
+    ocg.put('Name', this._doc.newString(name));
+    const ref = this._doc.addObject(ocg);
+    props.get('OCGs').push(ref);
+    const d = props.get('D');
+    d.get('ON').push(ref);
+    if (!parentXref) {
+      d.get('Order').push(ref);
+      return ref.asIndirect();
+    }
+    // Children of a layer are the array right after it in /Order.
+    const insertChild = (arr: any): any => {
+      const out = this._doc.newArray();
+      let done = false;
+      for (let i = 0; i < arr.length; i++) {
+        const item = arr.get(i);
+        if (item.isArray()) {
+          out.push(insertChild(item));
+          continue;
+        }
+        out.push(item);
+        if (!done && item.isIndirect() && item.asIndirect() === parentXref) {
+          done = true;
+          const next = i + 1 < arr.length ? arr.get(i + 1) : null;
+          if (next && next.isArray()) {
+            const kids = insertChild(next);
+            kids.push(ref);
+            out.push(kids);
+            i++;
+          } else {
+            const kids = this._doc.newArray();
+            kids.push(ref);
+            out.push(kids);
+          }
+        }
+      }
+      return out;
+    };
+    d.put('Order', insertChild(d.get('Order')));
+    return ref.asIndirect();
+  }
+
+  /** /Order without `xref`; its children (the array after it) move up to its place. */
+  private orderWithout(arr: any, xref: number): any {
+    const out = this._doc.newArray();
+    for (let i = 0; i < arr.length; i++) {
+      const item = arr.get(i);
+      if (item.isArray()) {
+        const sub = this.orderWithout(item, xref);
+        if (sub.length) out.push(sub);
+      } else if (item.isIndirect() && item.asIndirect() === xref) {
+        const next = i + 1 < arr.length ? arr.get(i + 1) : null;
+        if (next && next.isArray()) {
+          this.orderWithout(next, xref).forEach((c: any) => out.push(c));
+          i++;
+        }
+      } else {
+        out.push(item);
+      }
+    }
+    return out;
+  }
+
+  /** Drop `xref` from one optional content configuration dictionary. */
+  private configWithout(cfg: any, xref: number): void {
+    if (cfg.get('Order').isArray())
+      cfg.put('Order', this.orderWithout(cfg.get('Order'), xref));
+    for (const key of ['ON', 'OFF', 'Locked', 'RBGroups'])
+      if (cfg.get(key).isArray())
+        cfg.put(key, this.withoutRef(cfg.get(key), xref));
+    if (cfg.get('AS').isArray())
+      cfg.get('AS').forEach((usage: any) => {
+        if (usage.get('OCGs').isArray())
+          usage.put('OCGs', this.withoutRef(usage.get('OCGs'), xref));
+      });
+  }
+
+  /**
+   * Remove a layer. Its child layers move up to its place in the list.
+   * Content drawn inside it stays on the page and is no longer switchable.
+   * Page /Properties entries naming the OCG stay, because the page content
+   * still refers to them by name; OCMDs stop listing it.
+   */
+  deleteOCG(xref: number): void {
+    const props = this.ocProperties(false);
+    if (!props) return;
+    props.put('OCGs', this.withoutRef(props.get('OCGs'), xref));
+    this.configWithout(props.get('D'), xref);
+    if (props.get('Configs').isArray())
+      props.get('Configs').forEach((cfg: any) => this.configWithout(cfg, xref));
+    for (let i = 0; i < this._doc.countPages(); i++) {
+      const res = this._doc.findPage(i).get('Resources').get('Properties');
+      if (!res.isDictionary()) continue;
+      res.forEach((p: any) => {
+        const ocgs = p.get('OCGs');
+        if (!p.get('Type').isName() || p.get('Type').asName() !== 'OCMD')
+          return;
+        if (ocgs.isArray()) p.put('OCGs', this.withoutRef(ocgs, xref));
+        else if (ocgs.isIndirect() && ocgs.asIndirect() === xref)
+          p.delete('OCGs');
+      });
+    }
+  }
+
   close(): void {
     try {
       this._doc.destroy?.();
@@ -218,6 +439,7 @@ export class PyMuPDF {
       await toBytes(src),
       'application/pdf'
     );
+    assertUnlocked(doc);
     return new MuDocument(m, doc);
   }
 
@@ -256,6 +478,33 @@ export class PyMuPDF {
     }
   }
 
+  /**
+   * One LlamaIndex-style document per page ({ text, metadata }), the shape
+   * the old PyMuPDF4LLM `to_llamaindex` export gave Prepare PDF for AI.
+   */
+  async pdfToLlamaIndex(
+    file: Blob & { name?: string }
+  ): Promise<{ text: string; metadata: Record<string, string | number> }[]> {
+    const doc = await this.open(file);
+    try {
+      const total = doc.getPageCount();
+      const docs = [];
+      for (let i = 0; i < total; i++) {
+        docs.push({
+          text: doc.getPage(i).getText('text').trim(),
+          metadata: {
+            file_name: file.name ?? 'document.pdf',
+            page: i + 1,
+            total_pages: total,
+          },
+        });
+      }
+      return docs;
+    } finally {
+      doc.close();
+    }
+  }
+
   /** Recompress / garbage-collect a PDF to shrink it. */
   async compressPdf(
     file: Blob,
@@ -283,6 +532,7 @@ export class PyMuPDF {
   async rasterizePdf(file: Blob, opts?: { dpi?: number }): Promise<Blob> {
     const m = await loadMupdf();
     const doc = m.Document.openDocument(await toBytes(file), 'application/pdf');
+    assertUnlocked(doc);
     const bytes = await renderDocToImagePdf(m, doc, opts?.dpi ?? 150);
     return new Blob([bytes as BlobPart], { type: 'application/pdf' });
   }
@@ -297,7 +547,31 @@ export class PyMuPDF {
   ): Promise<Blob> {
     const m = await loadMupdf();
     const magic = opts?.filetype || (src as any).name || 'document';
-    const doc = m.Document.openDocument(await toBytes(src), magic);
+    const bytes = await toBytes(src);
+    if (!bytes.length) throw new Error('This file is empty.');
+    // MuPDF reads any bytes as an empty FB2 book and writes a blank page.
+    if (
+      /fb2$/i.test(String(magic)) &&
+      !new TextDecoder()
+        .decode(bytes.subarray(0, 4096))
+        .includes('<FictionBook')
+    ) {
+      throw new Error('This file is not a valid FB2 book.');
+    }
+    let doc;
+    try {
+      doc = m.Document.openDocument(bytes, magic);
+    } catch (e) {
+      // The published mupdf.js build ships without some handlers (XPS).
+      if (/cannot find document handler/.test(String(e))) {
+        const ext = String(magic).split('.').pop()?.toUpperCase();
+        throw new Error(
+          `${ext} files cannot be converted in the browser yet: the PDF engine in this app does not include an ${ext} reader.`,
+          { cause: e }
+        );
+      }
+      throw e;
+    }
     const buf = new m.Buffer();
     const writer = new m.DocumentWriter(buf, 'pdf', '');
     for (let i = 0; i < doc.countPages(); i++) {
@@ -312,6 +586,62 @@ export class PyMuPDF {
     return new Blob([buf.asUint8Array() as BlobPart], {
       type: 'application/pdf',
     });
+  }
+
+  /**
+   * Lay out an HTML string on pages of the given size and write a PDF.
+   * Attachments are embedded as PDF file attachments.
+   */
+  async htmlToPdf(
+    html: string,
+    opts?: {
+      pageSize?: 'a4' | 'letter' | 'legal';
+      margins?: { top: number; right: number; bottom: number; left: number };
+      attachments?: { filename: string; content: Uint8Array }[];
+    }
+  ): Promise<Blob> {
+    const m = await loadMupdf();
+    const [w, h] = { a4: [595, 842], letter: [612, 792], legal: [612, 1008] }[
+      opts?.pageSize ?? 'a4'
+    ];
+    const mg = opts?.margins ?? { top: 50, right: 50, bottom: 50, left: 50 };
+    const page = `<style>@page{margin:${mg.top}pt ${mg.right}pt ${mg.bottom}pt ${mg.left}pt}</style>`;
+    const src = m.Document.openDocument(
+      new TextEncoder().encode(page + html),
+      'text/html'
+    );
+    src.layout(w, h, 11);
+    const buf = new m.Buffer();
+    const writer = new m.DocumentWriter(buf, 'pdf', '');
+    for (let i = 0; i < src.countPages(); i++) {
+      const p = src.loadPage(i);
+      const dev = writer.beginPage(p.getBounds());
+      p.run(dev, m.Matrix.identity);
+      writer.endPage();
+      dev.destroy?.();
+      p.destroy?.();
+    }
+    writer.close();
+    let bytes = buf.asUint8Array();
+    if (opts?.attachments?.length) {
+      const pdf = m.PDFDocument.openDocument(
+        bytes,
+        'application/pdf'
+      ) as InstanceType<Mupdf['PDFDocument']>;
+      const now = new Date();
+      for (const a of opts.attachments) {
+        const spec = pdf.addEmbeddedFile(
+          a.filename,
+          'application/octet-stream',
+          a.content,
+          now,
+          now
+        );
+        pdf.insertEmbeddedFile(a.filename, spec);
+      }
+      bytes = pdf.saveToBuffer('compress').asUint8Array();
+    }
+    return new Blob([bytes as BlobPart], { type: 'application/pdf' });
   }
 
   /**

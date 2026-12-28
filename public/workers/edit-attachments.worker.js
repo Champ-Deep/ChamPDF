@@ -86,6 +86,10 @@ function editAttachmentsInPDFInWorker(fileBuffer, fileName, attachmentsToRemove)
       return;
     }
 
+    // An owner-password-only file opens with an empty user password; saving it
+    // still encrypted gives a file with no readable pages, so decrypt first.
+    if (coherentpdf.isEncrypted(pdf)) coherentpdf.decryptPdf(pdf, '');
+
     if (attachmentsToRemove && attachmentsToRemove.length > 0) {
       coherentpdf.startGetAttachments(pdf);
       const attachmentCount = coherentpdf.numberGetAttachments();

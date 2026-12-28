@@ -1,3 +1,4 @@
+import { apiFetch } from './api-fetch.js';
 /**
  * Table detection has no client-side (mupdf.js) equivalent — find_tables was a
  * PyMuPDF Python-layer feature never ported to MuPDF core. extract-tables,
@@ -19,7 +20,7 @@ export async function fetchServerTables(file: File): Promise<ServerTable[]> {
   const formData = new FormData();
   formData.append('file', file);
 
-  const res = await fetch(`${API_BASE_URL}/api/extract-tables`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/extract-tables`, {
     method: 'POST',
     body: formData,
   });

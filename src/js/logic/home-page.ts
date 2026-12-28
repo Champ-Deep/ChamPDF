@@ -66,7 +66,7 @@ function renderFilter() {
   if (!wrap) return;
   wrap.innerHTML = BROWSE_GROUPS.map((g) => {
     const active = g.id === activeFilter;
-    return `<button data-group="${g.id}" style="cursor:pointer;white-space:nowrap;font-size:13px;font-weight:500;padding:7px 14px;border-radius:9999px;border:1px solid ${active ? 'var(--ember)' : 'var(--bd1)'};background:${active ? 'var(--ember)' : 'var(--s1)'};color:${active ? '#fff' : 'var(--fg2)'};">${g.label}</button>`;
+    return `<button data-group="${g.id}" style="cursor:pointer;white-space:nowrap;font-size:13px;font-weight:600;padding:7px 14px;border-radius:9999px;border:1px solid ${active ? 'var(--ember)' : 'var(--bd1)'};background:${active ? 'var(--ember)' : 'var(--s1)'};color:${active ? 'var(--bg)' : 'var(--fg2)'};min-height:44px;">${g.label}</button>`;
   }).join('');
   wrap
     .querySelectorAll<HTMLButtonElement>('button[data-group]')
@@ -84,7 +84,7 @@ function renderTasks() {
   if (!wrap) return;
   wrap.innerHTML = TASKS.map(
     (tk) =>
-      `<button data-q="${tk.q}" class="lift" style="display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 15px;border-radius:9999px;background:var(--s2);border:1px solid var(--bd1);color:var(--fg);font-size:13.5px;font-weight:500;cursor:pointer;"><i class="ph ${tk.icon}" style="font-size:16px;color:var(--ember);"></i>${tk.label}</button>`
+      `<button data-q="${tk.q}" class="lift" style="display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px;border-radius:9999px;background:var(--s2);border:1px solid var(--bd1);color:var(--fg);font-size:13.5px;font-weight:500;cursor:pointer;"><i class="ph ${tk.icon}" style="font-size:16px;color:var(--ember);"></i>${tk.label}</button>`
   ).join('');
   wrap.querySelectorAll<HTMLButtonElement>('button[data-q]').forEach((b) => {
     b.addEventListener('click', () => openPalette(b.dataset.q || ''));

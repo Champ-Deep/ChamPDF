@@ -584,9 +584,7 @@ class="w-full px-2 py-1 border border-gray-300 rounded text-sm text-gray-900" />
       fields.forEach((field) => {
         if (field.type !== 'preview' && field.type !== 'destination') {
           const input = modal.querySelector(`#modal-${field.name}`) as
-            | HTMLInputElement
-            | HTMLSelectElement
-            | null;
+            HTMLInputElement | HTMLSelectElement | null;
           if (input) {
             result[field.name] = input.value;
           }
@@ -831,7 +829,7 @@ function showConfirmModal(message: string): Promise<boolean> {
     modal.innerHTML = `
   <div class="p-6">
     <h3 class="text-xl font-bold text-gray-800 mb-4">Confirm Action</h3>
-      <p class="text-gray-600 mb-6">${message}</p>
+      <p class="text-gray-600 mb-6">${escapeHTML(message)}</p>
         <div class="flex gap-2 justify-end">
           <button id="modal-cancel" class="px-4 py-2 rounded-lg bg-gray-200 hover:bg-gray-300 text-gray-700">Cancel</button>
             <button id="modal-confirm" class="px-4 py-2 rounded btn-gradient text-white">Confirm</button>
@@ -871,8 +869,8 @@ function showAlertModal(title: string, message: string): Promise<boolean> {
 
     modal.innerHTML = `
               <div class="p-6">
-                <h3 class="text-xl font-bold text-gray-800 mb-4">${title}</h3>
-                  <p class="text-gray-600 mb-6">${message}</p>
+                <h3 class="text-xl font-bold text-gray-800 mb-4">${escapeHTML(title)}</h3>
+                  <p class="text-gray-600 mb-6">${escapeHTML(message)}</p>
                     <div class="flex justify-end">
                       <button id="modal-ok" class="px-4 py-2 rounded btn-gradient text-white">OK</button>
                         </div>

@@ -6,6 +6,7 @@ import {
   getPDFDocument,
   readFileAsArrayBuffer,
   formatBytes,
+  lockedOr,
 } from '../utils/helpers.js';
 import { state } from '../state.js';
 import {
@@ -107,7 +108,7 @@ document.addEventListener('DOMContentLoaded', () => {
           metaSpan.textContent = `${formatBytes(file.size)} • ${state.pdfDoc.getPageCount()} pages`;
         } catch (error) {
           console.error('Error loading PDF:', error);
-          showAlert('Error', 'Failed to load PDF file.');
+          showAlert('Error', lockedOr(error, 'Failed to load PDF file.'));
           state.files = [];
           updateUI();
           return;

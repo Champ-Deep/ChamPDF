@@ -56,8 +56,8 @@ def test_idempotency_key_is_stable_for_the_same_email():
     from sign import mailer
 
     email = mailer.invitation_email(
-        to="jane.doe@acme.example", recipient_name="Jane", sender_name="Deep",
-        sender_email="deep@championsmail.com", entity="Champions Superior Capital",
+        to="jane.doe@acme.example", recipient_name="Jane", sender_name="Pat",
+        sender_email="sender@example.org", entity="Champions Superior Capital",
         title="Mutual NDA", link="https://champdf.test/s/abc", expires_at_text="in 14 days",
         document_id="doc1", recipient_id="rec1",
     )
@@ -68,8 +68,8 @@ def test_idempotency_key_is_stable_for_the_same_email():
 
     # A different document or recipient is a different send.
     other = mailer.invitation_email(
-        to="jane.doe@acme.example", recipient_name="Jane", sender_name="Deep",
-        sender_email="deep@championsmail.com", entity="Champions Superior Capital",
+        to="jane.doe@acme.example", recipient_name="Jane", sender_name="Pat",
+        sender_email="sender@example.org", entity="Champions Superior Capital",
         title="Mutual NDA", link="https://champdf.test/s/abc", expires_at_text="in 14 days",
         document_id="doc2", recipient_id="rec1",
     )
@@ -111,7 +111,7 @@ def test_resend_mailer_sends_the_idempotency_key_header(monkeypatch):
 
     monkeypatch.setattr(mailer.urllib.request, "urlopen", fake_urlopen)
 
-    m = mailer.ResendMailer("re_test_key", "Champions <notifications@sign.championsmail.com>")
+    m = mailer.ResendMailer("re_test_key", "Champions <notifications@example.org>")
     import asyncio
 
     email = mailer.otp_email(to="jane@acme.example", code="111111", title="Mutual NDA",
@@ -153,7 +153,7 @@ def test_resend_mailer_retries_transient_failures_once(monkeypatch):
     monkeypatch.setattr(mailer.urllib.request, "urlopen", flaky)
     monkeypatch.setattr(mailer.time, "sleep", lambda s: None)
 
-    m = mailer.ResendMailer("re_test_key", "Champions <notifications@sign.championsmail.com>")
+    m = mailer.ResendMailer("re_test_key", "Champions <notifications@example.org>")
     import asyncio
 
     email = mailer.otp_email(to="jane@acme.example", code="111111", title="NDA",
@@ -178,7 +178,7 @@ def test_resend_mailer_does_not_retry_a_rejected_request(monkeypatch):
     monkeypatch.setattr(mailer.urllib.request, "urlopen", reject)
     monkeypatch.setattr(mailer.time, "sleep", lambda s: None)
 
-    m = mailer.ResendMailer("re_test_key", "Champions <notifications@sign.championsmail.com>")
+    m = mailer.ResendMailer("re_test_key", "Champions <notifications@example.org>")
     import asyncio
 
     email = mailer.otp_email(to="jane@acme.example", code="111111", title="NDA",

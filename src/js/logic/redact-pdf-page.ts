@@ -4,6 +4,7 @@ import {
   readFileAsArrayBuffer,
   formatBytes,
   getPDFDocument,
+  lockedOr,
 } from '../utils/helpers.js';
 import * as pdfjsLib from 'pdfjs-dist';
 import { redact } from './redact.js';
@@ -133,7 +134,7 @@ async function handleFile(file: File) {
   } catch (error) {
     console.error('Error loading PDF:', error);
     hideLoader();
-    showAlert('Error', 'Failed to load PDF file.');
+    showAlert('Error', lockedOr(error, 'Failed to load PDF file.'));
   }
 }
 

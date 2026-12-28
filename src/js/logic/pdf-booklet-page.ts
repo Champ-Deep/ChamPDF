@@ -1,5 +1,5 @@
 import { showLoader, hideLoader, showAlert } from '../ui.js';
-import { downloadFile, formatBytes } from '../utils/helpers.js';
+import { downloadFile, formatBytes, lockedOr } from '../utils/helpers.js';
 import { createIcons, icons } from 'lucide';
 import { PDFDocument as PDFLibDocument, degrees, PageSizes } from 'pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -105,7 +105,7 @@ async function updateUI() {
         } catch (error) {
             console.error('Error loading PDF:', error);
             hideLoader();
-            showAlert('Error', 'Failed to load PDF file.');
+            showAlert('Error', lockedOr(error, 'Failed to load PDF file.'));
             resetState();
         }
     } else {
@@ -335,7 +335,7 @@ async function generatePreview() {
 function applyRotation(doc: PDFLibDocument, mode: string) {
     const pages = doc.getPages();
     pages.forEach((page, index) => {
-        let rotation = 0;
+        let rotation: number;
         switch (mode) {
             case '90cw': rotation = 90; break;
             case '90ccw': rotation = -90; break;

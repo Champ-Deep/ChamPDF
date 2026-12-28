@@ -10,6 +10,7 @@
 import { showAlert } from '../ui.js';
 import { downloadFile, formatBytes } from '../utils/helpers.js';
 import { createIcons, icons } from 'lucide';
+import { apiFetch } from '../utils/api-fetch.js';
 
 // API endpoint - empty string makes relative URLs work behind the Nginx proxy.
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
@@ -234,6 +235,11 @@ function handleFile(file: File) {
  */
 function setupCanvasPreview(file: File) {
   const img = new Image();
+  img.onerror = () =>
+    showAlert(
+      'Invalid Image',
+      'Could not open this image. It may be empty or damaged.'
+    );
   img.onload = () => {
     // Create main canvas
     const canvas = document.getElementById(
@@ -900,7 +906,7 @@ async function handleAutoDetect() {
   try {
     const formData = new FormData();
     formData.append('file', state.file);
-    const res = await fetch(`${API_BASE_URL}/api/detect-watermark`, {
+    const res = await apiFetch(`${API_BASE_URL}/api/detect-watermark`, {
       method: 'POST',
       body: formData,
     });
@@ -993,12 +999,14 @@ async function runAiRemoval(
     formData.append('file', state.file!);
     formData.append('regions', JSON.stringify(regions));
 
-    const res = await fetch(`${API_BASE_URL}/api/remove-image-watermark`, {
+    const res = await apiFetch(`${API_BASE_URL}/api/remove-image-watermark`, {
       method: 'POST',
       body: formData,
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: 'Unknown error' }));
+      const err = await res.json().catch(() => ({
+        detail: `The server could not remove the watermark (HTTP ${res.status}).`,
+      }));
       throw new Error(err.detail || `Server error: ${res.status}`);
     }
 

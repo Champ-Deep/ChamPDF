@@ -13,6 +13,7 @@ import { createIcons, icons } from 'lucide';
 import { showAlert } from '../ui.js';
 import { formatBytes } from '../utils/helpers.js';
 import { readProcessedMedia } from '../utils/media-response.js';
+import { apiFetch, API_VIDEO_TIMEOUT_MS } from '../utils/api-fetch.js';
 
 // API endpoint - configure based on environment
 // Use empty string to make relative URLs work with Nginx reverse proxy in production
@@ -276,10 +277,14 @@ async function handleProcess() {
     );
 
     // Send to API
-    const response = await fetch(`${API_BASE_URL}/api/process-video`, {
-      method: 'POST',
-      body: formData,
-    });
+    const response = await apiFetch(
+      `${API_BASE_URL}/api/process-video`,
+      {
+        method: 'POST',
+        body: formData,
+      },
+      API_VIDEO_TIMEOUT_MS
+    );
 
     clearInterval(progressInterval);
 

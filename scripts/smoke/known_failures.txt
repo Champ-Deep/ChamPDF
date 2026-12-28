@@ -1,0 +1,16 @@
+# Tool smoke cases that are expected to FAIL, one "tool case" per line, with
+# the reason after a #. tool_smoke.py exits non-zero on any other FAIL.
+ocr-pdf large  # 300 pages at about 4 s a page is 20 minutes of real OCR with live progress, longer than the 150 s smoke limit. Not a hang: the per-page limit is 120 s.
+extract-tables valid  # server tool: the browser smoke runs without the backend (HTTP 501); passes with it, see the tool-smoke-server job
+extract-tables owner  # server tool: the browser smoke runs without the backend (HTTP 501); passes with it, see the tool-smoke-server job
+extract-tables hostile  # server tool: the browser smoke runs without the backend (HTTP 501); passes with it, see the tool-smoke-server job
+pdf-to-csv valid  # server tool: the browser smoke runs without the backend (HTTP 501); passes with it, see the tool-smoke-server job
+pdf-to-csv owner  # server tool: the browser smoke runs without the backend (HTTP 501); passes with it, see the tool-smoke-server job
+pdf-to-csv hostile  # server tool: the browser smoke runs without the backend (HTTP 501); passes with it, see the tool-smoke-server job
+pdf-to-excel valid  # server tool: the browser smoke runs without the backend (HTTP 501); passes with it, see the tool-smoke-server job
+pdf-to-excel owner  # server tool: the browser smoke runs without the backend (HTTP 501); passes with it, see the tool-smoke-server job
+pdf-to-excel hostile  # server tool: the browser smoke runs without the backend (HTTP 501); passes with it, see the tool-smoke-server job
+remove-bg valid  # server tool: the browser smoke runs without the backend (HTTP 501); passes with it, see the tool-smoke-server job
+upscale-image valid  # server tool: the browser smoke runs without the backend (HTTP 501); passed locally with it (43 s), too slow for the CI server job
+remove-image-watermark valid  # server tool: the harness draws the region, then the removal POSTs to the backend (HTTP 501 without it); passed locally with it (30 s), too slow for the CI server job
+xps-to-pdf valid  # the published mupdf.js build has no XPS reader; the tool says so (decision pending: hide the tool)

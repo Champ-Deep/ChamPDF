@@ -5,7 +5,8 @@
 
 import { createIcons, icons } from 'lucide';
 import { showAlert } from '../ui.js';
-import { downloadFile, formatBytes } from '../utils/helpers.js';
+import { downloadFile, formatBytes, escapeHtml } from '../utils/helpers.js';
+import { apiFetch, API_STATUS_TIMEOUT_MS } from '../utils/api-fetch.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
@@ -61,7 +62,11 @@ function init() {
 
 async function checkCapability() {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/capabilities`);
+    const res = await apiFetch(
+      `${API_BASE_URL}/api/capabilities`,
+      {},
+      API_STATUS_TIMEOUT_MS
+    );
     if (!res.ok) return;
     const caps = await res.json();
     if (!caps.ocr_server) {
@@ -82,7 +87,7 @@ function handleFile(f: File) {
   const area = el('file-display-area');
   if (area) {
     area.innerHTML = `<div class="flex items-center justify-between bg-gray-700 p-3 rounded-lg text-sm">
-      <span class="truncate text-gray-200">${f.name} • ${formatBytes(f.size)}</span>
+      <span class="truncate text-gray-200">${escapeHtml(f.name)} • ${formatBytes(f.size)}</span>
       <button id="remove-pdf" class="ml-3 text-red-400 hover:text-red-300 flex-shrink-0">
         <i data-lucide="trash-2" class="w-4 h-4"></i>
       </button>
@@ -125,7 +130,7 @@ async function runOcr() {
       el<HTMLInputElement>('ocr-pdfa')?.checked ? 'true' : 'false'
     );
 
-    const res = await fetch(`${API_BASE_URL}/api/ocr-pdf`, {
+    const res = await apiFetch(`${API_BASE_URL}/api/ocr-pdf`, {
       method: 'POST',
       body: form,
     });

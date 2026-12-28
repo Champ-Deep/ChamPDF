@@ -17,6 +17,9 @@ function interleavePDFs(files) {
         for (const file of files) {
             const uint8Array = new Uint8Array(file.data);
             const pdfDoc = coherentpdf.fromMemory(uint8Array, "");
+            // An owner-password-only file opens with an empty user password;
+            // interleaving it still encrypted gives blank pages.
+            if (coherentpdf.isEncrypted(pdfDoc)) coherentpdf.decryptPdf(pdfDoc, "");
             loadedPdfs.push(pdfDoc);
             pageCounts.push(coherentpdf.pages(pdfDoc));
         }

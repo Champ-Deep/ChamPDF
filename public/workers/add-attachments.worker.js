@@ -50,6 +50,10 @@ function addAttachmentsToPDFInWorker(pdfBuffer, attachmentBuffers, attachmentNam
       return;
     }
 
+    // An owner-password-only file opens with an empty user password; saving it
+    // still encrypted gives a file with no readable pages, so decrypt first.
+    if (coherentpdf.isEncrypted(pdf)) coherentpdf.decryptPdf(pdf, '');
+
     const totalPages = coherentpdf.pages(pdf);
 
     let targetPages = [];

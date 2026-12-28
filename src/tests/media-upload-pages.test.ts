@@ -6,6 +6,7 @@ vi.mock('lucide', () => ({ createIcons: vi.fn(), icons: {} }));
 vi.mock('../js/ui.js', () => ({ showAlert: vi.fn() }));
 vi.mock('../js/utils/helpers.js', () => ({
   formatBytes: (value: number) => `${value} bytes`,
+  escapeHtml: (value: string) => value,
   downloadFile: vi.fn(),
 }));
 vi.mock('../js/animations/tool-page-animations.js', () => ({

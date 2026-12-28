@@ -34,7 +34,6 @@ import { processAndSave } from './duplicate-organize.js';
 
 
 
-import { wordToPdf } from './word-to-pdf.js';
 
 import { setupCropperTool } from './cropper.js';
 

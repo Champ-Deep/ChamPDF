@@ -1,5 +1,5 @@
 import { showAlert } from '../ui.js';
-import { downloadFile, formatBytes } from '../utils/helpers.js';
+import { downloadFile, formatBytes, lockedOr } from '../utils/helpers.js';
 import { PDFDocument, PDFName } from 'pdf-lib';
 import { icons, createIcons } from 'lucide';
 
@@ -143,7 +143,7 @@ async function removeMetadata() {
         showAlert('Success', 'Metadata removed successfully!', 'success', () => { resetState(); });
     } catch (e) {
         console.error(e);
-        showAlert('Error', 'An error occurred while trying to remove metadata.');
+        showAlert('Error', lockedOr(e, 'An error occurred while trying to remove metadata.'));
     } finally {
         if (loaderModal) loaderModal.classList.add('hidden');
     }

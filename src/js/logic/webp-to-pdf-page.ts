@@ -217,7 +217,8 @@ async function convertToPdf() {
                         fallbackError
                     );
                     throw new Error(
-                        `Could not process "${file.name}". The file may be corrupted.`
+                        `Could not process "${file.name}". The file may be corrupted.`,
+                        { cause: fallbackError }
                     );
                 }
             }

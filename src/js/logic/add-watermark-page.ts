@@ -1,6 +1,6 @@
 import { createIcons, icons } from 'lucide';
 import { showAlert, showLoader, hideLoader } from '../ui.js';
-import { downloadFile, hexToRgb, formatBytes, readFileAsArrayBuffer } from '../utils/helpers.js';
+import { downloadFile, hexToRgb, formatBytes, readFileAsArrayBuffer, lockedOr } from '../utils/helpers.js';
 import { PDFDocument as PDFLibDocument, rgb, degrees, StandardFonts } from 'pdf-lib';
 import { AddWatermarkState } from '@/types';
 
@@ -61,7 +61,7 @@ async function handleFiles(files: FileList) {
         document.getElementById('options-panel')?.classList.remove('hidden');
     } catch (error) {
         console.error(error);
-        showAlert('Error', 'Failed to load PDF file.');
+        showAlert('Error', lockedOr(error, 'Failed to load PDF file.'));
     } finally {
         hideLoader();
     }

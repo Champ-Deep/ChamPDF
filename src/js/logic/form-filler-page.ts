@@ -1,6 +1,6 @@
 // Self-contained Form Filler logic for standalone page
 import { createIcons, icons } from 'lucide';
-import { getPDFDocument } from '../utils/helpers.js';
+import { getPDFDocument, escapeHtml } from '../utils/helpers.js';
 
 let viewerIframe: HTMLIFrameElement | null = null;
 let viewerReady = false;
@@ -51,7 +51,7 @@ function updateFileDisplay() {
         <div class="bg-gray-700 p-3 rounded-lg border border-gray-600 hover:border-red-500 transition-colors">
             <div class="flex items-center justify-between">
                 <div class="flex-1 min-w-0">
-                    <p class="truncate font-medium text-white">${currentFile.name}</p>
+                    <p class="truncate font-medium text-white">${escapeHtml(currentFile.name)}</p>
                     <p class="text-gray-400 text-sm">${fileSize}</p>
                 </div>
                 <button id="remove-file" class="text-red-400 hover:text-red-300 p-2 flex-shrink-0 ml-2" title="Remove file">
@@ -97,6 +97,20 @@ async function handleFileUpload(file: File) {
     if (!file || file.type !== 'application/pdf') {
         showAlert('Error', 'Please upload a valid PDF file.');
         return;
+    }
+    if (file.size === 0) {
+        showAlert('Error', 'This file is empty. Please choose a PDF that has content.');
+        return;
+    }
+    // The viewer would show its own error, and its Download button would hand
+    // the broken file back. A locked PDF is fine: the viewer asks for the password.
+    try {
+        await getPDFDocument({ data: await file.arrayBuffer() }).promise;
+    } catch (e: any) {
+        if (e?.name !== 'PasswordException') {
+            showAlert('Error', 'This file is damaged or not a valid PDF.');
+            return;
+        }
     }
 
     currentFile = file;

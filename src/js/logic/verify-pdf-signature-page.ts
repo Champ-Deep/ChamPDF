@@ -5,7 +5,8 @@
 
 import { createIcons, icons } from 'lucide';
 import { showAlert } from '../ui.js';
-import { formatBytes } from '../utils/helpers.js';
+import { formatBytes, escapeHtml } from '../utils/helpers.js';
+import { apiFetch, API_STATUS_TIMEOUT_MS } from '../utils/api-fetch.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
@@ -64,7 +65,11 @@ function init() {
 
 async function checkCapability() {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/capabilities`);
+    const res = await apiFetch(
+      `${API_BASE_URL}/api/capabilities`,
+      {},
+      API_STATUS_TIMEOUT_MS
+    );
     if (!res.ok) return;
     const caps = await res.json();
     if (!caps.pdf_verify) {
@@ -83,7 +88,7 @@ function handleFile(f: File) {
   file = f;
   const area = document.getElementById('file-display-area');
   if (area) {
-    area.innerHTML = `<div class="flex items-center justify-between bg-gray-700 p-3 rounded-lg text-sm"><span class="truncate text-gray-200">${f.name} • ${formatBytes(f.size)}</span></div>`;
+    area.innerHTML = `<div class="flex items-center justify-between bg-gray-700 p-3 rounded-lg text-sm"><span class="truncate text-gray-200">${escapeHtml(f.name)} • ${formatBytes(f.size)}</span></div>`;
   }
   document.getElementById('verify-btn')?.classList.remove('hidden');
   document.getElementById('result')?.classList.add('hidden');
@@ -99,7 +104,7 @@ async function verify() {
   try {
     const form = new FormData();
     form.append('file', file);
-    const res = await fetch(`${API_BASE_URL}/api/verify-signature`, {
+    const res = await apiFetch(`${API_BASE_URL}/api/verify-signature`, {
       method: 'POST',
       body: form,
     });
@@ -131,7 +136,7 @@ function renderReport(sigs: SigEntry[], count: number) {
   result.innerHTML = sigs
     .map((s) => {
       if (s.error) {
-        return `<div class="bg-gray-900 border border-gray-700 rounded-lg p-4 text-sm"><p class="text-gray-200 font-medium">${s.field || 'Signature'}</p><p class="text-red-400/80 mt-1">Could not validate: ${s.error}</p></div>`;
+        return `<div class="bg-gray-900 border border-gray-700 rounded-lg p-4 text-sm"><p class="text-gray-200 font-medium">${escapeHtml(s.field || 'Signature')}</p><p class="text-red-400/80 mt-1">Could not validate: ${escapeHtml(String(s.error))}</p></div>`;
       }
       const intact = !!s.intact;
       const badge = intact
@@ -144,7 +149,7 @@ function renderReport(sigs: SigEntry[], count: number) {
       if (s.coverage) rows.push(row('Coverage', s.coverage));
       return `<div class="bg-gray-900 border border-gray-700 rounded-lg p-4">
         <div class="flex items-center justify-between mb-3">
-          <p class="text-gray-100 font-medium">${s.field || 'Signature'}</p>${badge}
+          <p class="text-gray-100 font-medium">${escapeHtml(s.field || 'Signature')}</p>${badge}
         </div>
         <div class="space-y-1">${rows.join('')}</div>
       </div>`;
@@ -154,5 +159,5 @@ function renderReport(sigs: SigEntry[], count: number) {
 }
 
 function row(label: string, value: string): string {
-  return `<div class="flex justify-between gap-4 text-sm"><span class="text-gray-500">${label}</span><span class="text-gray-200 text-right truncate">${value}</span></div>`;
+  return `<div class="flex justify-between gap-4 text-sm"><span class="text-gray-500">${label}</span><span class="text-gray-200 text-right truncate">${escapeHtml(value)}</span></div>`;
 }

@@ -30,7 +30,10 @@ function resetState() {
     if (fileInput) fileInput.value = '';
 }
 
+let uiRun = 0; // a newer file pick wins; an older, slower load stops adding rows
+
 async function updateUI() {
+    const run = ++uiRun;
     const fileDisplayArea = document.getElementById('file-display-area');
     const toolOptions = document.getElementById('tool-options');
     const fileList = document.getElementById('file-list');
@@ -66,10 +69,12 @@ async function updateUI() {
         try {
             for (const file of pageState.files) {
                 const arrayBuffer = await file.arrayBuffer();
+                if (run !== uiRun) return;
                 pageState.pdfBytes.set(file.name, arrayBuffer);
 
                 const bytesForPdfJs = arrayBuffer.slice(0);
                 const pdfjsDoc = await getPDFDocument({ data: bytesForPdfJs }).promise;
+                if (run !== uiRun) return;
                 pageState.pdfDocs.set(file.name, pdfjsDoc);
                 const pageCount = pdfjsDoc.numPages;
 
@@ -144,7 +149,7 @@ async function mixPages() {
         for (const name of sortedFileNames) {
             const bytes = pageState.pdfBytes.get(name);
             if (bytes) {
-                filesToMerge.push({ name, data: bytes });
+                filesToMerge.push({ name, data: bytes.slice(0) }); // copy: a retry needs the original
             }
         }
 

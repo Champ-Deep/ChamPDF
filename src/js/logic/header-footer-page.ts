@@ -1,6 +1,6 @@
 import { createIcons, icons } from 'lucide';
 import { showAlert, showLoader, hideLoader } from '../ui.js';
-import { downloadFile, hexToRgb, formatBytes, parsePageRanges } from '../utils/helpers.js';
+import { downloadFile, hexToRgb, formatBytes, parsePageRanges, lockedOr } from '../utils/helpers.js';
 import { PDFDocument as PDFLibDocument, rgb, StandardFonts } from 'pdf-lib';
 import { HeaderFooterState } from '@/types';
 
@@ -47,7 +47,7 @@ async function handleFiles(files: FileList) {
         document.getElementById('options-panel')?.classList.remove('hidden');
         const totalPagesSpan = document.getElementById('total-pages');
         if (totalPagesSpan) totalPagesSpan.textContent = String(pageState.pdfDoc.getPageCount());
-    } catch (error) { console.error(error); showAlert('Error', 'Failed to load PDF file.'); }
+    } catch (error) { console.error(error); showAlert('Error', lockedOr(error, 'Failed to load PDF file.')); }
     finally { hideLoader(); }
 }
 

@@ -108,6 +108,14 @@ export function renderToolGrid(
           .join(',')
           .toLowerCase();
       }
+      (toolCard as HTMLElement).dataset.searchName = tool.name;
+      (toolCard as HTMLElement).dataset.searchSubtitle = tool.subtitle;
+      if (tool.searchBoost)
+        (toolCard as HTMLElement).dataset.searchBoost = String(
+          tool.searchBoost
+        );
+      if (tool.searchHidden)
+        (toolCard as HTMLElement).dataset.searchHidden = 'true';
 
       const icon = document.createElement('i');
       if (tool.icon.startsWith('ph-')) {

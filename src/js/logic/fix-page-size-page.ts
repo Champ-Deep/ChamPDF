@@ -1,5 +1,5 @@
 import { showAlert } from '../ui.js';
-import { downloadFile, formatBytes, hexToRgb } from '../utils/helpers.js';
+import { downloadFile, formatBytes, hexToRgb, lockedOr } from '../utils/helpers.js';
 import { PDFDocument as PDFLibDocument, rgb, PageSizes } from 'pdf-lib';
 import { icons, createIcons } from 'lucide';
 import { FixPageSizeState } from '@/types';
@@ -158,7 +158,7 @@ async function fixPageSize() {
         showAlert('Success', 'Page sizes standardized successfully!', 'success', () => { resetState(); });
     } catch (e) {
         console.error(e);
-        showAlert('Error', 'An error occurred while standardizing pages.');
+        showAlert('Error', lockedOr(e, 'An error occurred while standardizing pages.'));
     } finally {
         if (loaderModal) loaderModal.classList.add('hidden');
     }

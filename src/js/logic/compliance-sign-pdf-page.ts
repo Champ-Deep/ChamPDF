@@ -6,7 +6,8 @@
 
 import { createIcons, icons } from 'lucide';
 import { showAlert } from '../ui.js';
-import { downloadFile, formatBytes } from '../utils/helpers.js';
+import { downloadFile, formatBytes, escapeHtml } from '../utils/helpers.js';
+import { apiFetch, API_STATUS_TIMEOUT_MS } from '../utils/api-fetch.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
@@ -77,7 +78,11 @@ function wireDrop(zone: HTMLElement | null, onFile: (f: File) => void) {
 
 async function checkCapability() {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/capabilities`);
+    const res = await apiFetch(
+      `${API_BASE_URL}/api/capabilities`,
+      {},
+      API_STATUS_TIMEOUT_MS
+    );
     if (!res.ok) return;
     const caps = await res.json();
     if (!caps.pdf_sign_advanced) {
@@ -134,7 +139,7 @@ function handleCert(f: File) {
 
 function fileRow(f: File, removeId: string): string {
   return `<div class="flex items-center justify-between bg-gray-700 p-3 rounded-lg text-sm">
-    <span class="truncate text-gray-200">${f.name} • ${formatBytes(f.size)}</span>
+    <span class="truncate text-gray-200">${escapeHtml(f.name)} • ${formatBytes(f.size)}</span>
     <button id="${removeId}" class="ml-3 text-red-400 hover:text-red-300 flex-shrink-0">
       <i data-lucide="trash-2" class="w-4 h-4"></i>
     </button>
@@ -172,12 +177,14 @@ async function sign() {
       el<HTMLInputElement>('sign-timestamp')?.checked ? 'true' : 'false'
     );
 
-    const res = await fetch(`${API_BASE_URL}/api/sign-pdf`, {
+    const res = await apiFetch(`${API_BASE_URL}/api/sign-pdf`, {
       method: 'POST',
       body: form,
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: 'Unknown error' }));
+      const err = await res.json().catch(() => ({
+        detail: `The server could not sign this PDF (HTTP ${res.status}).`,
+      }));
       throw new Error(err.detail || `Server error: ${res.status}`);
     }
     const blob = await res.blob();

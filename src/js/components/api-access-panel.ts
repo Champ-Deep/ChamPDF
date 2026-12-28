@@ -15,6 +15,7 @@
 
 import { getClerkSessionToken } from './clerk-auth.js';
 import { toast } from '../utils/toast.js';
+import { apiFetch } from '../utils/api-fetch.js';
 
 // Backend root. MCP's CHAMPDF_API_BASE_URL is this same root (it appends /api/v1).
 const API_BASE_URL =
@@ -60,7 +61,7 @@ async function api(
       data: { detail: 'Please sign in first.' },
     };
   }
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  const res = await apiFetch(`${API_BASE_URL}${path}`, {
     method,
     headers: { Authorization: `Bearer ${token}` },
   });

@@ -1,6 +1,6 @@
 import { PyMuPDF } from '../utils/mupdf-engine.js';
 import { createIcons, icons } from 'lucide';
-import { downloadFile } from '../utils/helpers';
+import { downloadFile, escapeHtml } from '../utils/helpers';
 
 interface DeskewResult {
   totalPages: number;
@@ -73,7 +73,7 @@ function updateFileDisplay(): void {
       <div class="flex items-center justify-between bg-gray-700 p-3 rounded-lg">
         <div class="flex items-center gap-3">
           <i data-lucide="file-text" class="w-5 h-5 text-orange-400"></i>
-          <span class="text-gray-200 truncate max-w-xs">${file.name}</span>
+          <span class="text-gray-200 truncate max-w-xs">${escapeHtml(file.name)}</span>
           <span class="text-gray-500 text-sm">(${(file.size / 1024).toFixed(1)} KB)</span>
         </div>
         <button class="remove-file text-gray-400 hover:text-red-400" data-index="${index}">

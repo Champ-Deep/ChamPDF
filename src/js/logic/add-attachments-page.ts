@@ -1,6 +1,6 @@
 import { AddAttachmentState } from '@/types';
 import { showLoader, hideLoader, showAlert } from '../ui.js';
-import { downloadFile, formatBytes } from '../utils/helpers.js';
+import { downloadFile, formatBytes, lockedOr } from '../utils/helpers.js';
 import { createIcons, icons } from 'lucide';
 import { PDFDocument as PDFLibDocument } from 'pdf-lib';
 
@@ -129,7 +129,7 @@ async function updateUI() {
         } catch (error) {
             console.error('Error loading PDF:', error);
             hideLoader();
-            showAlert('Error', 'Failed to load PDF file.');
+            showAlert('Error', lockedOr(error, 'Failed to load PDF file.'));
             resetState();
         }
     } else {

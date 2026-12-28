@@ -162,17 +162,17 @@ async function changePermissions() {
                 errorMsg.includes('incorrect password') ||
                 errorMsg.includes('password')
             ) {
-                throw new Error('INVALID_PASSWORD');
+                throw new Error('INVALID_PASSWORD', { cause: qpdfError });
             }
 
             if (
                 errorMsg.includes('encrypted') ||
                 errorMsg.includes('password required')
             ) {
-                throw new Error('PASSWORD_REQUIRED');
+                throw new Error('PASSWORD_REQUIRED', { cause: qpdfError });
             }
 
-            throw new Error('Processing failed: ' + errorMsg || 'Unknown error');
+            throw new Error('Processing failed: ' + (errorMsg || 'Unknown error'), { cause: qpdfError });
         }
 
         if (loaderText) loaderText.textContent = 'Preparing download...';

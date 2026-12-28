@@ -1,5 +1,5 @@
 import { showAlert } from '../ui.js';
-import { downloadFile, formatBytes, readFileAsArrayBuffer } from '../utils/helpers.js';
+import { downloadFile, formatBytes, readFileAsArrayBuffer, assertPdfLibUnlocked, lockedOr } from '../utils/helpers.js';
 import { PDFDocument } from 'pdf-lib';
 import { icons, createIcons } from 'lucide';
 import JSZip from 'jszip';
@@ -106,6 +106,7 @@ async function flattenPdf() {
             const file = pageState.files[0];
             const arrayBuffer = await readFileAsArrayBuffer(file);
             const pdfDoc = await PDFDocument.load(arrayBuffer as ArrayBuffer, { ignoreEncryption: true });
+            assertPdfLibUnlocked(pdfDoc);
 
             try {
                 flattenFormsInDoc(pdfDoc);
@@ -129,6 +130,7 @@ async function flattenPdf() {
 
             const zip = new JSZip();
             let processedCount = 0;
+            const skipped: string[] = [];
 
             for (let i = 0; i < pageState.files.length; i++) {
                 const file = pageState.files[i];
@@ -137,6 +139,7 @@ async function flattenPdf() {
                 try {
                     const arrayBuffer = await readFileAsArrayBuffer(file);
                     const pdfDoc = await PDFDocument.load(arrayBuffer as ArrayBuffer, { ignoreEncryption: true });
+                    assertPdfLibUnlocked(pdfDoc);
 
                     try {
                         flattenFormsInDoc(pdfDoc);
@@ -153,15 +156,17 @@ async function flattenPdf() {
                     processedCount++;
                 } catch (e) {
                     console.error(`Error processing ${file.name}:`, e);
+                    skipped.push(`${file.name} (${lockedOr(e, 'could not be read as a PDF')})`);
                 }
             }
 
             if (processedCount > 0) {
                 const zipBlob = await zip.generateAsync({ type: 'blob' });
                 downloadFile(zipBlob, 'flattened_pdfs.zip');
-                showAlert('Success', `Processed ${processedCount} PDFs.`, 'success', () => { resetState(); });
+                const note = skipped.length ? ` Skipped ${skipped.length}: ${skipped.join('; ')}` : '';
+                showAlert(skipped.length ? 'Done, with skipped files' : 'Success', `Processed ${processedCount} PDFs.${note}`, skipped.length ? 'warning' : 'success', () => { resetState(); });
             } else {
-                showAlert('Error', 'No PDFs could be processed.');
+                showAlert('Error', `No PDFs could be processed: ${skipped.join('; ')}`);
             }
             if (loaderModal) loaderModal.classList.add('hidden');
         }

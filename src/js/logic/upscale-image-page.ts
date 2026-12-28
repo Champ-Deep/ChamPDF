@@ -8,6 +8,7 @@
 import { createIcons, icons } from 'lucide';
 import { showAlert } from '../ui.js';
 import { formatBytes } from '../utils/helpers.js';
+import { apiFetch } from '../utils/api-fetch.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
@@ -182,7 +183,7 @@ async function handleProcess() {
       `Upscaling ${state.scale}x on the server`
     );
 
-    const response = await fetch(`${API_BASE_URL}/api/upscale-image`, {
+    const response = await apiFetch(`${API_BASE_URL}/api/upscale-image`, {
       method: 'POST',
       body: formData,
     });
@@ -192,7 +193,9 @@ async function handleProcess() {
     if (!response.ok) {
       const err = await response
         .json()
-        .catch(() => ({ detail: 'Unknown error' }));
+        .catch(() => ({
+          detail: `The image server could not upscale this (HTTP ${response.status}).`,
+        }));
       throw new Error(err.detail || `Server error: ${response.status}`);
     }
 

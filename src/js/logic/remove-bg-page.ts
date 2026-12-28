@@ -1,6 +1,6 @@
 import { createIcons, icons } from 'lucide';
 import { showAlert } from '../ui.js';
-import { formatBytes, downloadFile } from '../utils/helpers.js';
+import { formatBytes, downloadFile, escapeHtml } from '../utils/helpers.js';
 import { readProcessedMedia } from '../utils/media-response.js';
 import JSZip from 'jszip';
 import {
@@ -8,6 +8,7 @@ import {
   animateFileRemoved,
 } from '../animations/tool-page-animations.js';
 import { celebrateSuccess } from '../animations/modal-animations.js';
+import { apiFetch } from '../utils/api-fetch.js';
 
 interface ProcessedFile {
   originalFile: File;
@@ -123,7 +124,7 @@ function updateFileList() {
                     <div class="flex items-center gap-3 truncate">
                         <i data-lucide="file-image" class="w-5 h-5 text-orange-400 flex-shrink-0"></i>
                         <div class="truncate">
-                            <p class="text-sm font-medium text-white truncate">${file.name}</p>
+                            <p class="text-sm font-medium text-white truncate">${escapeHtml(file.name)}</p>
                             <p class="text-xs text-gray-400">${formatBytes(file.size)}</p>
                         </div>
                     </div>
@@ -197,7 +198,7 @@ async function handleProcess() {
       formData.append('file', file);
       formData.append('output_format', 'png');
 
-      const response = await fetch(`${API_BASE_URL}/api/remove-background`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/remove-background`, {
         method: 'POST',
         body: formData,
       });

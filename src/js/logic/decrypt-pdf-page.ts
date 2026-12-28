@@ -120,7 +120,7 @@ async function decryptPdf() {
                 qpdfError.message?.includes('invalid password') ||
                 qpdfError.message?.includes('password')
             ) {
-                throw new Error('INVALID_PASSWORD');
+                throw new Error('INVALID_PASSWORD', { cause: qpdfError });
             }
             throw qpdfError;
         }

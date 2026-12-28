@@ -79,6 +79,7 @@
           </div>
           <input
             id="file-input"
+            aria-label="Choose files"
             type="file"
             class="absolute top-0 left-0 w-full h-full opacity-0 cursor-pointer"
             accept=".png,.jpg,.jpeg,.webp"
@@ -167,6 +168,27 @@
       </div>
     </div>
 
+    <!-- Alert Modal (used by showAlert) -->
+    <div
+      id="alert-modal"
+      class="hidden fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4"
+    >
+      <div
+        class="bg-gray-800 p-6 rounded-lg border border-gray-700 shadow-xl max-w-sm w-full"
+      >
+        <h3 id="alert-title" class="text-xl font-bold text-white mb-2">
+          Notice
+        </h3>
+        <p id="alert-message" class="text-gray-300 mb-6"></p>
+        <button
+          id="alert-ok"
+          class="w-full bg-orange-600 hover:bg-orange-500 text-white px-4 py-2 rounded-lg font-medium"
+        >
+          OK
+        </button>
+      </div>
+    </div>
+
     {{> footer }}
 
     <style>
@@ -190,5 +212,6 @@
     <script type="module" src="/src/js/utils/simple-mode-footer.ts"></script>
     <script type="module" src="/src/js/logic/remove-bg-page.ts"></script>
     <script type="module" src="/src/js/main.ts"></script>
+      <script type="module" src="/src/js/utils/posthog-init.ts"></script>
   </body>
 </html>
