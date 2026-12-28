@@ -93,6 +93,7 @@ def check_sign_pdf(page, w, pdf: Path):
     # Save with nothing placed.
     page.click("#save-signed-pdf")
     page.locator("#alert-modal").wait_for(state="visible", timeout=5000)
+    page.wait_for_timeout(700)  # let the open animation finish before the screenshot
     title = page.inner_text("#alert-title")
     record(w, "sign-pdf: empty save is refused", title.strip() == "Nothing to save yet", repr(title))
     shot(page, w, "sign-empty-save")

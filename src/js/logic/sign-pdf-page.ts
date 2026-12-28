@@ -232,7 +232,8 @@ async function handleSave() {
     // Saving now would hand back the same file and call it signed.
     showAlert(
       'Nothing to save yet',
-      'Add a signature or another field to the page first, then save.'
+      'Add a signature or another field to the page first, then save.',
+      'info'
     );
     return;
   }
